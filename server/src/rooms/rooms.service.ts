@@ -1,15 +1,16 @@
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 
-import { GameRoomInfo, PlayerInfo } from "@ouri-remote/shared";
+import { createInitialState, GameRoomInfo, GameState, PlayerInfo } from "@ouri-remote/shared";
 import { ConnectedPlayer } from "../matchmaking/matchmaking.types.js";
-
 export interface ActiveRoom {
   id: string;
   players: {
     1: ConnectedPlayer;
     2: ConnectedPlayer;
   };
+  state: GameState;
+  version: number;
 }
 
 @Injectable()
@@ -24,6 +25,8 @@ export class RoomsService {
         1: player1,
         2: player2,
       },
+      state: createInitialState(),
+      version: 0,
     };
     this.rooms.set(roomId, room);
     return {
@@ -44,5 +47,17 @@ export class RoomsService {
       id: player.id,
       name: player.name,
     };
+  }
+
+  updateGame(roomId: string, state: GameState): ActiveRoom | undefined {
+    const room = this.rooms.get(roomId);
+    if (!room) return undefined;
+    room.state = state;
+    room.version++;
+    return room;
+  }
+
+  findRoomByPlayerId(playerId: string): ActiveRoom | undefined {
+    return [...this.rooms.values()].find((room) => room.players[1].id === playerId || room.players[2].id === playerId);
   }
 }

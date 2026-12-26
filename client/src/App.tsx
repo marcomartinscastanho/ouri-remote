@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Socket } from "socket.io-client";
 
-import { CLIENT_EVENTS, type MatchFoundPayload, SERVER_EVENTS } from "@ouri-remote/shared";
+import { CLIENT_EVENTS, SERVER_EVENTS, getEligibleMoves } from "@ouri-remote/shared";
+
+import type { GameStatePayload, MatchFoundPayload } from "@ouri-remote/shared";
 
 import { createGameSocket } from "./network/socket";
 
@@ -11,6 +13,7 @@ function App() {
   const [name, setName] = useState("");
   const [status, setStatus] = useState("Connecting...");
   const [match, setMatch] = useState<MatchFoundPayload | null>(null);
+  const [game, setGame] = useState<GameStatePayload | null>(null);
 
   useEffect(() => {
     const newSocket = createGameSocket();
@@ -34,6 +37,14 @@ function App() {
       setStatus("Opponent found!");
     });
 
+    newSocket.on(SERVER_EVENTS.GAME_STATE_UPDATED, (payload: GameStatePayload) => {
+      setGame(payload);
+    });
+
+    newSocket.on(SERVER_EVENTS.GAME_MOVE_REJECTED, (payload: { message: string }) => {
+      setStatus(payload.message);
+    });
+
     newSocket.connect();
     setSocket(newSocket);
 
@@ -46,58 +57,117 @@ function App() {
     if (!socket || !connected) return;
 
     setMatch(null);
+    setGame(null);
 
     socket.emit(CLIENT_EVENTS.JOIN_QUEUE, { name });
     setStatus("Searching for an opponent...");
   }
 
-  function cancelSearch() {
-    if (!socket) return;
+  function playMove(holeIndex: number) {
+    if (!socket || !match || !game) return;
 
-    socket.emit(CLIENT_EVENTS.LEAVE_QUEUE);
-    setStatus("Search cancelled.");
+    socket.emit(CLIENT_EVENTS.PLAY_MOVE, {
+      roomId: game.roomId,
+      holeIndex,
+      expectedVersion: game.version,
+    });
   }
+
+  const eligibleMoves = game ? getEligibleMoves(game.state) : [];
+
+  const canPlay =
+    !!match && !!game && game.state.status === "playing" && game.state.currentPlayer === match.yourPlayerNumber;
 
   return (
     <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
       <h1>Strategy Game</h1>
+
       <p>
         Server: <strong>{connected ? "Connected" : "Disconnected"}</strong>
       </p>
+
       {!match && (
         <>
-          <div>
-            <label htmlFor="player-name">Your name (optional)</label>
-            <br />
-            <input
-              id="player-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={20}
-              placeholder="Leave blank for a random name"
-            />
-          </div>
+          <label htmlFor="player-name">Your name (optional)</label>
+          <br />
+
+          <input
+            id="player-name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={20}
+            placeholder="Your name"
+          />
+
           <p>
             <button onClick={findOpponent} disabled={!connected}>
               Find opponent
             </button>
-            <button onClick={cancelSearch} disabled={!connected}>
-              Cancel
-            </button>
           </p>
         </>
       )}
+
       <p>{status}</p>
-      {match && (
-        <section>
-          <h2>Match found!</h2>
-          <p>Room: {match.room.roomId}</p>
+
+      {match && game && (
+        <>
+          <h2>Game room</h2>
+
           <p>You are Player {match.yourPlayerNumber}</p>
 
-          <h3>Players</h3>
-          <p>Player 1: {match.room.players[1].name}</p>
-          <p>Player 2: {match.room.players[2].name}</p>
-        </section>
+          <p>
+            Player 1: {match.room.players[1].name}
+            {" — "}
+            Score: {game.state.players[1].score}
+          </p>
+
+          <p>
+            Player 2: {match.room.players[2].name}
+            {" — "}
+            Score: {game.state.players[2].score}
+          </p>
+
+          <h3>
+            {game.state.status === "finished"
+              ? `Player ${game.state.winner} wins!`
+              : canPlay
+                ? "Your turn"
+                : `Player ${game.state.currentPlayer}'s turn`}
+          </h3>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(6, 60px)",
+              gap: "8px",
+              marginTop: "24px",
+            }}
+          >
+            {game.state.board.map((pieces, index) => {
+              const eligible = canPlay && eligibleMoves.includes(index);
+
+              return (
+                <button
+                  key={index}
+                  onClick={() => playMove(index)}
+                  disabled={!eligible}
+                  style={{
+                    height: "60px",
+                    borderRadius: "50%",
+                    border: eligible ? "3px solid green" : "1px solid #999",
+                    background: eligible ? "#d9f7d9" : "#eee",
+                    cursor: eligible ? "pointer" : "default",
+                    fontSize: "18px",
+                  }}
+                >
+                  {pieces || ""}
+                </button>
+              );
+            })}
+          </div>
+
+          <p>Game version: {game.version}</p>
+        </>
       )}
     </main>
   );

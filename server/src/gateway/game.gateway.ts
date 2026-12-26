@@ -8,9 +8,10 @@ import {
   WebSocketServer,
 } from "@nestjs/websockets";
 
+import type { JoinQueuePayload, MatchFoundPayload, PlayMovePayload } from "@ouri-remote/shared";
+import { CLIENT_EVENTS, GameStatePayload, SERVER_EVENTS } from "@ouri-remote/shared";
 import { Server, Socket } from "socket.io";
-
-import { CLIENT_EVENTS, type JoinQueuePayload, MatchFoundPayload, SERVER_EVENTS } from "@ouri-remote/shared";
+import { GameService } from "../game/game.service.js";
 import { MatchmakingService } from "../matchmaking/matchmaking.service.js";
 import { ConnectedPlayer } from "../matchmaking/matchmaking.types.js";
 import { RoomsService } from "../rooms/rooms.service.js";
@@ -27,6 +28,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private readonly matchmakingService: MatchmakingService,
     private readonly roomsService: RoomsService,
+    private readonly gameService: GameService,
   ) {}
 
   handleConnection(client: Socket) {
@@ -71,11 +73,61 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     opponent.socket.emit(SERVER_EVENTS.MATCH_FOUND, player1Payload);
     client.emit(SERVER_EVENTS.MATCH_FOUND, player2Payload);
     console.log(`Room created: ${room.roomId}`);
+
+    const gameStatePayload: GameStatePayload = {
+      roomId: room.roomId,
+      state: this.roomsService.getRoom(room.roomId)!.state,
+      version: 0,
+    };
+    opponent.socket.emit(SERVER_EVENTS.GAME_STATE_UPDATED, gameStatePayload);
+    client.emit(SERVER_EVENTS.GAME_STATE_UPDATED, gameStatePayload);
   }
 
   @SubscribeMessage(CLIENT_EVENTS.LEAVE_QUEUE)
   handleLeaveQueue(@ConnectedSocket() client: Socket) {
     this.matchmakingService.removePlayer(client.id);
+  }
+
+  @SubscribeMessage(CLIENT_EVENTS.PLAY_MOVE)
+  handlePlayMove(@MessageBody() payload: PlayMovePayload, @ConnectedSocket() client: Socket) {
+    const reject = (message: string) => {
+      client.emit(SERVER_EVENTS.GAME_MOVE_REJECTED, { message });
+    };
+
+    const room = this.roomsService.getRoom(payload.roomId);
+    if (!room) {
+      return reject("Game room not found.");
+    }
+
+    // Determine which player owns this socket.
+    const playerNumber = room.players[1].id === client.id ? 1 : room.players[2].id === client.id ? 2 : null;
+    if (!playerNumber) {
+      return reject("You are not a player in this game.");
+    }
+    if (room.state.status !== "playing") {
+      return reject("This game has already finished.");
+    }
+    if (payload.expectedVersion !== room.version) {
+      return reject("Game state is outdated. Please wait for an update.");
+    }
+
+    const nextState = this.gameService.applyMove(room.state, playerNumber, payload.holeIndex);
+    if (!nextState) {
+      return reject("Invalid move.");
+    }
+
+    const updatedRoom = this.roomsService.updateGame(room.id, nextState);
+    if (!updatedRoom) {
+      return reject("Game room no longer exists.");
+    }
+
+    const update: GameStatePayload = {
+      roomId: updatedRoom.id,
+      state: updatedRoom.state,
+      version: updatedRoom.version,
+    };
+    // Send the authoritative state to both players.
+    this.server.to(updatedRoom.id).emit(SERVER_EVENTS.GAME_STATE_UPDATED, update);
   }
 
   private normalizeName(name: string | undefined, playerId: string): string {

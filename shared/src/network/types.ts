@@ -1,3 +1,5 @@
+import { GameState } from "../game";
+
 export interface PlayerInfo {
   id: string;
   name: string;
@@ -23,4 +25,20 @@ export interface JoinQueuePayload {
 
 export interface QueueStatusPayload {
   position: number;
+}
+
+export interface GameStatePayload {
+  roomId: string;
+  state: GameState;
+  version: number;
+}
+
+export interface PlayMovePayload {
+  roomId: string;
+  holeIndex: number;
+  expectedVersion: number;
+}
+
+export interface GameMoveRejectedPayload {
+  message: string;
 }
