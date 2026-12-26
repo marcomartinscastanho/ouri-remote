@@ -3,7 +3,12 @@ import type { Socket } from "socket.io-client";
 
 import { CLIENT_EVENTS, SERVER_EVENTS, getEligibleMoves } from "@ouri-remote/shared";
 
-import type { GameStatePayload, MatchFoundPayload } from "@ouri-remote/shared";
+import type {
+  AutoMovePlayedPayload,
+  GameStatePayload,
+  MatchFoundPayload,
+  TurnStartedPayload,
+} from "@ouri-remote/shared";
 
 import { createGameSocket } from "./network/socket";
 
@@ -18,6 +23,8 @@ function App() {
   const [game, setGame] = useState<GameStatePayload | null>(null);
   const [lobbyStatus, setLobbyStatus] = useState<LobbyStatus>("idle");
   const [lobbyMessage, setLobbyMessage] = useState("Ready to play.");
+  const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
 
   useEffect(() => {
     const newSocket = createGameSocket();
@@ -43,6 +50,14 @@ function App() {
       setLobbyMessage("Opponent found!");
     });
 
+    newSocket.on(SERVER_EVENTS.TURN_STARTED, (payload: TurnStartedPayload) => {
+      setTurnDeadline(payload.deadline);
+    });
+
+    newSocket.on(SERVER_EVENTS.AUTO_MOVE_PLAYED, (payload: AutoMovePlayedPayload) => {
+      setStatus(`Player ${payload.playerNumber} ran out of time. An automatic move was played.`);
+    });
+
     newSocket.on(SERVER_EVENTS.MATCHMAKING_ERROR, (payload: { message: string }) => {
       setLobbyStatus("idle");
       setLobbyMessage(payload.message);
@@ -57,12 +72,31 @@ function App() {
     });
 
     newSocket.connect();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSocket(newSocket);
 
     return () => {
       newSocket.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (!turnDeadline) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const updateCountdown = () => {
+      const remaining = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
+      setRemainingSeconds(remaining);
+    };
+
+    updateCountdown();
+
+    const interval = window.setInterval(updateCountdown, 250);
+    return () => window.clearInterval(interval);
+  }, [turnDeadline]);
 
   function findOpponent() {
     if (!socket || !connected || lobbyStatus !== "idle") {
@@ -148,7 +182,7 @@ function App() {
                 ? "Your turn"
                 : `Player ${game.state.currentPlayer}'s turn`}
           </h3>
-
+          {game?.state.status === "playing" && <p>Time remaining: {remainingSeconds ?? "--"} seconds</p>}
           <div
             style={{
               display: "grid",
@@ -181,6 +215,16 @@ function App() {
           </div>
 
           <p>Game version: {game.version}</p>
+          <button
+            onClick={() => {
+              const confirmed = window.confirm("Are you sure you want to leave? You will forfeit the game.");
+              if (confirmed) {
+                socket?.emit(CLIENT_EVENTS.LEAVE_GAME);
+              }
+            }}
+          >
+            Leave game
+          </button>
         </>
       )}
     </main>

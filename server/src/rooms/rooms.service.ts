@@ -11,6 +11,7 @@ export interface ActiveRoom {
   };
   state: GameState;
   version: number;
+  turnDeadline: number | null;
 }
 
 @Injectable()
@@ -27,6 +28,7 @@ export class RoomsService {
       },
       state: createInitialState(),
       version: 0,
+      turnDeadline: null,
     };
     this.rooms.set(roomId, room);
     return {
@@ -40,6 +42,10 @@ export class RoomsService {
 
   getRoom(roomId: string): ActiveRoom | undefined {
     return this.rooms.get(roomId);
+  }
+
+  removeRoom(roomId: string): void {
+    this.rooms.delete(roomId);
   }
 
   private toPlayerInfo(player: ConnectedPlayer): PlayerInfo {

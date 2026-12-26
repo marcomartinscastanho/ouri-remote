@@ -2,8 +2,6 @@ import { HOLES_PER_PLAYER } from "./constants";
 import { distributePieces } from "./distributePieces";
 import type { Board, GameState, PlayerId } from "./types";
 
-
-
 export function getPlayerHoles(player: PlayerId): number[] {
   const start = player === 1 ? 0 : 6;
 
@@ -59,4 +57,3 @@ export function getEligibleMoves(state: GameState): number[] {
 
   return eligibleMoves;
 }
-

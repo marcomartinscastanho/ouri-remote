@@ -42,3 +42,23 @@ export interface PlayMovePayload {
 export interface GameMoveRejectedPayload {
   message: string;
 }
+
+export interface TurnStartedPayload {
+  deadline: number;
+  playerNumber: 1 | 2;
+}
+
+export interface GameForfeitPayload {
+  winner: 1 | 2;
+  reason: "left" | "disconnected";
+}
+
+export interface TurnStartedPayload {
+  deadline: number;
+  playerNumber: 1 | 2;
+}
+
+export interface AutoMovePlayedPayload {
+  playerNumber: 1 | 2;
+  holeIndex: number;
+}

@@ -24,4 +24,22 @@ export class GameService {
     };
     return gameReducer(state, action);
   }
+
+  applyAutomaticMove(state: GameState, playerNumber: 1 | 2): { state: GameState; holeIndex: number } | null {
+    const eligibleMoves = getEligibleMoves(state);
+    if (eligibleMoves.length === 0) {
+      return null;
+    }
+
+    const randomIndex = Math.floor(Math.random() * eligibleMoves.length);
+    const holeIndex = eligibleMoves[randomIndex];
+    const nextState = this.applyMove(state, playerNumber, holeIndex);
+    if (!nextState) {
+      return null;
+    }
+    return {
+      state: nextState,
+      holeIndex,
+    };
+  }
 }

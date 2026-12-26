@@ -8,9 +8,18 @@ import {
   WebSocketServer,
 } from "@nestjs/websockets";
 
-import type { JoinQueuePayload, MatchFoundPayload, PlayMovePayload } from "@ouri-remote/shared";
-import { CLIENT_EVENTS, GameStatePayload, SERVER_EVENTS } from "@ouri-remote/shared";
+import type {
+  GameForfeitPayload,
+  GameState,
+  JoinQueuePayload,
+  MatchFoundPayload,
+  PlayerId,
+  PlayMovePayload,
+  TurnStartedPayload,
+} from "@ouri-remote/shared";
+import { CLIENT_EVENTS, GameStatePayload, getEligibleMoves, SERVER_EVENTS } from "@ouri-remote/shared";
 import { Server, Socket } from "socket.io";
+import { GameTimerService } from "../game/game-timer.service.js";
 import { GameService } from "../game/game.service.js";
 import { MatchmakingService } from "../matchmaking/matchmaking.service.js";
 import { ConnectedPlayer } from "../matchmaking/matchmaking.types.js";
@@ -29,6 +38,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly matchmakingService: MatchmakingService,
     private readonly roomsService: RoomsService,
     private readonly gameService: GameService,
+    private readonly gameTimerService: GameTimerService,
   ) {}
 
   handleConnection(client: Socket) {
@@ -95,6 +105,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
     this.server.to(room.roomId).emit(SERVER_EVENTS.GAME_STATE_UPDATED, gameStatePayload);
     console.log(`Room ${room.roomId} created: ${opponent.name} vs ${player.name}`);
+    this.startTurnTimer(room.roomId);
   }
 
   @SubscribeMessage(CLIENT_EVENTS.LEAVE_QUEUE)
@@ -118,7 +129,6 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return reject("Game room not found.");
     }
 
-    // Determine which player owns this socket.
     const playerNumber = room.players[1].id === client.id ? 1 : room.players[2].id === client.id ? 2 : null;
     if (!playerNumber) {
       return reject("You are not a player in this game.");
@@ -128,6 +138,10 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
     if (payload.expectedVersion !== room.version) {
       return reject("Game state is outdated. Please wait for an update.");
+    }
+    if (room.turnDeadline !== null && Date.now() >= room.turnDeadline) {
+      this.handleTurnTimeout(room.id);
+      return reject("Your turn expired. Your turn was skipped.");
     }
 
     const nextState = this.gameService.applyMove(room.state, playerNumber, payload.holeIndex);
@@ -147,10 +161,145 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
     // Send the authoritative state to both players.
     this.server.to(updatedRoom.id).emit(SERVER_EVENTS.GAME_STATE_UPDATED, update);
+    if (updatedRoom.state.status === "playing") {
+      this.startTurnTimer(updatedRoom.id);
+    } else {
+      this.gameTimerService.clearTurn(updatedRoom.id);
+      this.roomsService.removeRoom(updatedRoom.id);
+    }
+  }
+
+  @SubscribeMessage(CLIENT_EVENTS.LEAVE_GAME)
+  handleLeaveGame(@ConnectedSocket() client: Socket): void {
+    const room = this.roomsService.findRoomByPlayerId(client.id);
+    if (!room) return;
+
+    const losingPlayer = room.players[1].id === client.id ? 1 : 2;
+    this.finishByForfeit(room.id, "left", losingPlayer);
   }
 
   private normalizeName(name: string | undefined, playerId: string): string {
     const normalized = name?.trim().slice(0, 20);
     return normalized || `Player-${playerId.slice(0, 5)}`;
+  }
+
+  private startTurnTimer(roomId: string): void {
+    const room = this.roomsService.getRoom(roomId);
+    if (!room || room.state.status !== "playing") {
+      return;
+    }
+
+    const deadline = this.gameTimerService.startTurn(roomId, (id) => this.handleTurnTimeout(id));
+    if (deadline === null) return;
+
+    const payload: TurnStartedPayload = {
+      deadline,
+      playerNumber: room.state.currentPlayer,
+    };
+    this.server.to(roomId).emit(SERVER_EVENTS.TURN_STARTED, payload);
+  }
+
+  private handleTurnTimeout(roomId: string): void {
+    const room = this.roomsService.getRoom(roomId);
+    if (!room || room.state.status !== "playing") {
+      return;
+    }
+
+    const playerNumber = room.state.currentPlayer;
+    const result = this.gameService.applyAutomaticMove(room.state, playerNumber);
+    if (!result) {
+      // No legal move: this player must skip their turn.
+      this.handleForcedSkip(roomId);
+      return;
+    }
+
+    const updatedRoom = this.roomsService.updateGame(roomId, result.state);
+    if (!updatedRoom) {
+      return;
+    }
+
+    this.server.to(roomId).emit(SERVER_EVENTS.AUTO_MOVE_PLAYED, {
+      playerNumber,
+      holeIndex: result.holeIndex,
+    });
+    this.server.to(roomId).emit(SERVER_EVENTS.GAME_STATE_UPDATED, {
+      roomId,
+      state: updatedRoom.state,
+      version: updatedRoom.version,
+    });
+
+    if (updatedRoom.state.status === "playing") {
+      this.startTurnTimer(roomId);
+    } else {
+      this.gameTimerService.clearTurn(roomId);
+      this.roomsService.removeRoom(roomId);
+    }
+  }
+
+  private handleForcedSkip(roomId: string): void {
+    const room = this.roomsService.getRoom(roomId);
+    if (!room || room.state.status !== "playing") {
+      return;
+    }
+
+    const nextPlayer: 1 | 2 = room.state.currentPlayer === 1 ? 2 : 1;
+    const updatedState: GameState = {
+      ...room.state,
+      currentPlayer: nextPlayer,
+    };
+    const updatedRoom = this.roomsService.updateGame(roomId, updatedState);
+    if (!updatedRoom) {
+      return;
+    }
+
+    this.server.to(roomId).emit(SERVER_EVENTS.GAME_STATE_UPDATED, {
+      roomId,
+      state: updatedRoom.state,
+      version: updatedRoom.version,
+    });
+
+    // If neither player can make a move, don't keep cycling timers.
+    if (getEligibleMoves(updatedRoom.state).length === 0) {
+      this.gameTimerService.clearTurn(roomId);
+      // We should define the game's no-legal-moves end condition
+      // in the shared game engine before treating this as a finished game.
+      return;
+    }
+    this.startTurnTimer(roomId);
+  }
+
+  private finishByForfeit(roomId: string, reason: "left" | "disconnected", losingPlayer?: 1 | 2): void {
+    const room = this.roomsService.getRoom(roomId);
+    if (!room || room.state.status !== "playing") {
+      return;
+    }
+
+    const loser = losingPlayer ?? room.state.currentPlayer;
+    const winner: PlayerId = loser === 1 ? 2 : 1;
+    const finalState = {
+      ...room.state,
+      status: "finished" as const,
+      winner,
+    };
+    const updatedRoom = this.roomsService.updateGame(roomId, finalState);
+    this.gameTimerService.clearTurn(roomId);
+
+    if (!updatedRoom) return;
+
+    const statePayload: GameStatePayload = {
+      roomId,
+      state: updatedRoom.state,
+      version: updatedRoom.version,
+    };
+    const forfeitPayload: GameForfeitPayload = {
+      winner,
+      reason,
+    };
+    this.server.to(roomId).emit(SERVER_EVENTS.GAME_STATE_UPDATED, statePayload);
+    this.server.to(roomId).emit(SERVER_EVENTS.GAME_FORFEIT, forfeitPayload);
+
+    // The game is finished; players can search again.
+    this.roomsService.removeRoom(roomId);
+    console.log(`Game ${roomId} finished by ${reason}. Winner: ${winner}`);
   }
 }
