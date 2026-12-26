@@ -45,19 +45,34 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage(CLIENT_EVENTS.JOIN_QUEUE)
   async handleJoinQueue(@MessageBody() payload: JoinQueuePayload, @ConnectedSocket() client: Socket) {
+    if (this.roomsService.isPlayerInRoom(client.id)) {
+      client.emit(SERVER_EVENTS.MATCHMAKING_ERROR, {
+        message: "You are already in a game.",
+      });
+      return;
+    }
+
     const name = this.normalizeName(payload?.name, client.id);
     const player: ConnectedPlayer = {
       id: client.id,
       socket: client,
       name,
     };
-    const opponent = this.matchmakingService.addPlayer(player);
-    if (!opponent) {
-      client.emit(SERVER_EVENTS.QUEUE_JOINED, {
-        position: this.matchmakingService.getQueuePosition(client.id),
+    const result = this.matchmakingService.addPlayer(player);
+    if (result.status === "already-queued") {
+      client.emit(SERVER_EVENTS.MATCHMAKING_ERROR, {
+        message: "You are already searching for an opponent.",
       });
       return;
     }
+    if (result.status === "queued") {
+      client.emit(SERVER_EVENTS.QUEUE_JOINED, {
+        position: result.position,
+      });
+      return;
+    }
+
+    const opponent = result.opponent;
     const room = this.roomsService.createRoom(opponent, player);
     await Promise.all([opponent.socket.join(room.roomId), client.join(room.roomId)]);
     const player1Payload: MatchFoundPayload = {
@@ -72,20 +87,24 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
     opponent.socket.emit(SERVER_EVENTS.MATCH_FOUND, player1Payload);
     client.emit(SERVER_EVENTS.MATCH_FOUND, player2Payload);
-    console.log(`Room created: ${room.roomId}`);
 
     const gameStatePayload: GameStatePayload = {
       roomId: room.roomId,
       state: this.roomsService.getRoom(room.roomId)!.state,
       version: 0,
     };
-    opponent.socket.emit(SERVER_EVENTS.GAME_STATE_UPDATED, gameStatePayload);
-    client.emit(SERVER_EVENTS.GAME_STATE_UPDATED, gameStatePayload);
+    this.server.to(room.roomId).emit(SERVER_EVENTS.GAME_STATE_UPDATED, gameStatePayload);
+    console.log(`Room ${room.roomId} created: ${opponent.name} vs ${player.name}`);
   }
 
   @SubscribeMessage(CLIENT_EVENTS.LEAVE_QUEUE)
   handleLeaveQueue(@ConnectedSocket() client: Socket) {
-    this.matchmakingService.removePlayer(client.id);
+    const removed = this.matchmakingService.removePlayer(client.id);
+    if (removed) {
+      client.emit(SERVER_EVENTS.MATCHMAKING_ERROR, {
+        message: "Search cancelled.",
+      });
+    }
   }
 
   @SubscribeMessage(CLIENT_EVENTS.PLAY_MOVE)

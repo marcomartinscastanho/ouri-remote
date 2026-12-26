@@ -1,29 +1,42 @@
 import { Injectable } from "@nestjs/common";
-import { ConnectedPlayer } from "./matchmaking.types.js";
+import type { ConnectedPlayer } from "./matchmaking.types.js";
+
+export type MatchmakingResult =
+  | { status: "queued"; position: number }
+  | { status: "matched"; opponent: ConnectedPlayer }
+  | { status: "already-queued" };
 
 @Injectable()
 export class MatchmakingService {
   private waitingPlayers: ConnectedPlayer[] = [];
 
-  addPlayer(player: ConnectedPlayer): ConnectedPlayer | null {
-    // Don't allow the same player to enter the queue twice.
-    if (this.waitingPlayers.some((p) => p.id === player.id)) {
-      return null;
+  addPlayer(player: ConnectedPlayer): MatchmakingResult {
+    const existingIndex = this.waitingPlayers.findIndex((p) => p.id === player.id);
+    if (existingIndex !== -1) {
+      return { status: "already-queued" };
     }
     const opponent = this.waitingPlayers.shift();
-    if (!opponent) {
-      this.waitingPlayers.push(player);
-      return null;
+    if (opponent) {
+      return {
+        status: "matched",
+        opponent,
+      };
     }
-    return opponent;
+
+    this.waitingPlayers.push(player);
+    return {
+      status: "queued",
+      position: this.waitingPlayers.length,
+    };
   }
 
-  removePlayer(playerId: string): void {
+  removePlayer(playerId: string): boolean {
+    const previousLength = this.waitingPlayers.length;
     this.waitingPlayers = this.waitingPlayers.filter((player) => player.id !== playerId);
+    return this.waitingPlayers.length !== previousLength;
   }
 
-  getQueuePosition(playerId: string): number {
-    const index = this.waitingPlayers.findIndex((player) => player.id === playerId);
-    return index === -1 ? 0 : index + 1;
+  isQueued(playerId: string): boolean {
+    return this.waitingPlayers.some((player) => player.id === playerId);
   }
 }

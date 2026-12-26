@@ -7,6 +7,8 @@ import type { GameStatePayload, MatchFoundPayload } from "@ouri-remote/shared";
 
 import { createGameSocket } from "./network/socket";
 
+type LobbyStatus = "idle" | "searching" | "matched" | "error";
+
 function App() {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
@@ -14,6 +16,8 @@ function App() {
   const [status, setStatus] = useState("Connecting...");
   const [match, setMatch] = useState<MatchFoundPayload | null>(null);
   const [game, setGame] = useState<GameStatePayload | null>(null);
+  const [lobbyStatus, setLobbyStatus] = useState<LobbyStatus>("idle");
+  const [lobbyMessage, setLobbyMessage] = useState("Ready to play.");
 
   useEffect(() => {
     const newSocket = createGameSocket();
@@ -29,12 +33,19 @@ function App() {
     });
 
     newSocket.on(SERVER_EVENTS.QUEUE_JOINED, () => {
-      setStatus("Waiting for an opponent...");
+      setLobbyStatus("searching");
+      setLobbyMessage("Waiting for an opponent...");
     });
 
     newSocket.on(SERVER_EVENTS.MATCH_FOUND, (payload: MatchFoundPayload) => {
       setMatch(payload);
-      setStatus("Opponent found!");
+      setLobbyStatus("matched");
+      setLobbyMessage("Opponent found!");
+    });
+
+    newSocket.on(SERVER_EVENTS.MATCHMAKING_ERROR, (payload: { message: string }) => {
+      setLobbyStatus("idle");
+      setLobbyMessage(payload.message);
     });
 
     newSocket.on(SERVER_EVENTS.GAME_STATE_UPDATED, (payload: GameStatePayload) => {
@@ -54,18 +65,27 @@ function App() {
   }, []);
 
   function findOpponent() {
-    if (!socket || !connected) return;
-
+    if (!socket || !connected || lobbyStatus !== "idle") {
+      return;
+    }
     setMatch(null);
     setGame(null);
-
+    setLobbyStatus("searching");
+    setLobbyMessage("Searching for an opponent...");
     socket.emit(CLIENT_EVENTS.JOIN_QUEUE, { name });
-    setStatus("Searching for an opponent...");
+  }
+
+  function cancelSearch() {
+    if (!socket || lobbyStatus !== "searching") {
+      return;
+    }
+    socket.emit(CLIENT_EVENTS.LEAVE_QUEUE);
+    setLobbyStatus("idle");
+    setLobbyMessage("Search cancelled.");
   }
 
   function playMove(holeIndex: number) {
     if (!socket || !match || !game) return;
-
     socket.emit(CLIENT_EVENTS.PLAY_MOVE, {
       roomId: game.roomId,
       holeIndex,
@@ -74,41 +94,35 @@ function App() {
   }
 
   const eligibleMoves = game ? getEligibleMoves(game.state) : [];
-
   const canPlay =
     !!match && !!game && game.state.status === "playing" && game.state.currentPlayer === match.yourPlayerNumber;
 
   return (
     <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
       <h1>Strategy Game</h1>
-
       <p>
         Server: <strong>{connected ? "Connected" : "Disconnected"}</strong>
       </p>
-
       {!match && (
         <>
           <label htmlFor="player-name">Your name (optional)</label>
-          <br />
-
           <input
             id="player-name"
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={20}
+            disabled={lobbyStatus === "searching"}
             placeholder="Your name"
           />
-
-          <p>
+          {lobbyStatus === "idle" && (
             <button onClick={findOpponent} disabled={!connected}>
               Find opponent
             </button>
-          </p>
+          )}
+          {lobbyStatus === "searching" && <button onClick={cancelSearch}>Cancel search</button>}
         </>
       )}
-
-      <p>{status}</p>
-
+      <p>{lobbyMessage}</p>
       {match && game && (
         <>
           <h2>Game room</h2>

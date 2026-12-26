@@ -57,6 +57,12 @@ export class RoomsService {
     return room;
   }
 
+  isPlayerInRoom(playerId: string): boolean {
+    return [...this.rooms.values()].some(
+      (room) => room.state.status === "playing" && (room.players[1].id === playerId || room.players[2].id === playerId),
+    );
+  }
+
   findRoomByPlayerId(playerId: string): ActiveRoom | undefined {
     return [...this.rooms.values()].find((room) => room.players[1].id === playerId || room.players[2].id === playerId);
   }
