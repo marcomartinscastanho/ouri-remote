@@ -10,6 +10,7 @@ import type {
   TurnStartedPayload,
 } from "@ouri-remote/shared";
 
+import { PlayerPanel } from "./components/PlayerPanel";
 import { createGameSocket } from "./network/socket";
 
 type LobbyStatus = "idle" | "searching" | "matched" | "error";
@@ -161,37 +162,51 @@ function App() {
         <>
           <h2>Game room</h2>
 
-          <p>You are Player {match.yourPlayerNumber}</p>
+          <div
+            style={{
+              display: "flex",
+              gap: "12px",
+              marginTop: "16px",
+              marginBottom: "20px",
+            }}
+          >
+            <PlayerPanel
+              playerNumber={1}
+              name={match.room.players[1].name}
+              score={game.state.players[1].score}
+              isCurrentTurn={game.state.currentPlayer === 1}
+              isYou={match.yourPlayerNumber === 1}
+            />
 
-          <p>
-            Player 1: {match.room.players[1].name}
-            {" — "}
-            Score: {game.state.players[1].score}
-          </p>
+            <PlayerPanel
+              playerNumber={2}
+              name={match.room.players[2].name}
+              score={game.state.players[2].score}
+              isCurrentTurn={game.state.currentPlayer === 2}
+              isYou={match.yourPlayerNumber === 2}
+            />
+          </div>
 
-          <p>
-            Player 2: {match.room.players[2].name}
-            {" — "}
-            Score: {game.state.players[2].score}
-          </p>
-
-          <h3>
+          <h3 style={{ textAlign: "center" }}>
             {game.state.status === "finished"
-              ? `Player ${game.state.winner} wins!`
+              ? game.state.winner === match.yourPlayerNumber
+                ? "You won!"
+                : "You lost!"
               : canPlay
-                ? "Your turn"
-                : `Player ${game.state.currentPlayer}'s turn`}
+                ? "Your turn — choose a hole"
+                : `Waiting for ${match.room.players[game.state.currentPlayer].name}...`}
           </h3>
           {game?.state.status === "playing" && <p>Time remaining: {remainingSeconds ?? "--"} seconds</p>}
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(6, 60px)",
+              gridTemplateColumns: "repeat(2, 60px)",
               gap: "8px",
               marginTop: "24px",
             }}
           >
-            {game.state.board.map((pieces, index) => {
+            {[0, 11, 1, 10, 2, 9, 3, 8, 4, 7, 5, 6].map((index) => {
+              const pieces = game.state.board[index];
               const eligible = canPlay && eligibleMoves.includes(index);
 
               return (
@@ -201,6 +216,7 @@ function App() {
                   disabled={!eligible}
                   style={{
                     height: "60px",
+                    width: "60px",
                     borderRadius: "50%",
                     border: eligible ? "3px solid green" : "1px solid #999",
                     background: eligible ? "#d9f7d9" : "#eee",
