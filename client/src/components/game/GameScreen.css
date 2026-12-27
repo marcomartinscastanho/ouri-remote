@@ -59,12 +59,9 @@
 }
 
 .game-screen__play-area {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
   width: 100%;
-  margin: 0 auto;
+  max-width: 520px;
+  margin: 1.25rem auto 0;
   text-align: center;
 }
 
@@ -72,37 +69,33 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.55rem;
-}
-
-.game-screen__turn-indicator {
-  width: 8px;
-  height: 8px;
-  background: var(--accent);
-  border-radius: 50%;
+  gap: 0.45rem;
 }
 
 .game-screen__turn h2 {
   margin: 0;
   color: var(--text);
-  font-size: 1.2rem;
-  letter-spacing: -0.025em;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.game-screen__turn-indicator {
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
 }
 
 .game-screen__instruction {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  line-height: 1.5;
+  display: none;
 }
 
 .game-screen__feedback {
-  min-height: 1.25rem;
-  margin: 0;
-  color: var(--accent-dark);
-  font-size: 0.8rem;
+  min-height: 1rem;
+  margin: 0.45rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.7rem;
 }
-
 .game-screen__footer {
   margin-top: auto;
   padding: 1rem 0;
@@ -110,16 +103,22 @@
   font-size: 0.75rem;
   text-align: center;
 }
-
 @media (max-width: 600px) {
   .game-screen {
-    min-height: 100svh;
-    padding: 10px;
-    gap: 10px;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    padding: 6px;
+    gap: 5px;
   }
 
   .game-screen__header {
-    gap: 0.5rem;
+    flex-shrink: 0;
+    margin: 0;
+    gap: 6px;
   }
 
   .game-screen__eyebrow {
@@ -127,34 +126,98 @@
   }
 
   .game-screen__title {
-    font-size: 1.05rem;
+    font-size: 0.9rem;
   }
 
   .game-screen__leave {
-    min-height: 34px;
-    padding: 0.4rem 0.7rem;
-    font-size: 0.7rem;
+    min-height: 28px;
+    padding: 3px 8px;
+    font-size: 0.65rem;
   }
 
   .game-screen__players {
-    gap: 8px;
+    flex-shrink: 0;
+    gap: 5px;
+  }
+
+  .player-panel {
+    padding: 5px 7px;
+  }
+
+  .player-panel__label {
+    font-size: 0.55rem;
+  }
+
+  .player-panel__you {
+    font-size: 0.5rem;
+  }
+
+  .player-panel__turn {
+    font-size: 0.55rem;
+  }
+
+  .player-panel__name {
+    margin-top: 2px;
+    font-size: 0.7rem;
+  }
+
+  .player-panel__score {
+    margin-top: 1px;
+    font-size: 1.1rem;
+  }
+
+  .player-panel__target {
+    font-size: 0.65rem;
+  }
+
+  .player-panel__progress {
+    height: 3px;
+    margin-top: 3px;
+  }
+
+  /* Remove unnecessary information on mobile. */
+  .game-screen__turn,
+  .game-screen__instruction,
+  .game-screen__feedback {
+    display: none;
   }
 
   .game-screen__play-area {
-    gap: 8px;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    min-height: 0;
+    gap: 3px;
+    margin: 0;
   }
 
-  .game-screen__turn h2 {
-    font-size: 1rem;
+  .turn-timer {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 3px 5px;
   }
 
-  .game-screen__instruction {
-    font-size: 0.75rem;
+  .turn-timer__header {
+    margin-bottom: 3px;
   }
 
-  .game-screen__feedback {
-    min-height: 1rem;
-    font-size: 0.7rem;
+  .turn-timer__label {
+    font-size: 0.55rem;
+  }
+
+  .turn-timer__value {
+    font-size: 0.85rem;
+  }
+
+  .turn-timer__track {
+    height: 3px;
+  }
+
+  .game-screen__play-area > .game-board {
+    flex: 1;
+    min-height: 0;
   }
 
   .game-screen__footer {

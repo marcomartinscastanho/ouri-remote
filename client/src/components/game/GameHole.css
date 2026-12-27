@@ -51,3 +51,12 @@
   outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
+
+@media (max-width: 600px) {
+  .game-hole {
+    width: min(100%, 12vh);
+    max-width: 100%;
+    height: auto;
+    font-size: clamp(1rem, 5vw, 1.5rem);
+  }
+}

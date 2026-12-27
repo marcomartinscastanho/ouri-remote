@@ -10,8 +10,12 @@ interface GameBoardProps {
 }
 
 export function GameBoard({ board, eligibleMoves, lastMoveIndices, yourPlayerNumber, onPlayMove }: GameBoardProps) {
-  const displayOrder =
+  // Opponent on top, you on the bottom.
+  const desktopOrder =
     yourPlayerNumber === 1 ? [11, 10, 9, 8, 7, 6, 0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0, 6, 7, 8, 9, 10, 11];
+
+  // Player 1 on the left, Player 2 on the right.
+  const mobileOrder = [0, 1, 2, 3, 4, 5, 11, 10, 9, 8, 7, 6];
 
   return (
     <section className="game-board" aria-label="Game board">
@@ -25,8 +29,22 @@ export function GameBoard({ board, eligibleMoves, lastMoveIndices, yourPlayerNum
           Latest move
         </span>
       </div>
+
       <div className="game-board__holes">
-        {displayOrder.map((index) => (
+        {desktopOrder.map((index) => (
+          <GameHole
+            key={index}
+            index={index}
+            pieces={board[index]}
+            eligible={eligibleMoves.includes(index)}
+            recentlyChanged={lastMoveIndices.includes(index)}
+            onClick={onPlayMove}
+          />
+        ))}
+      </div>
+
+      <div className="game-board__holes game-board__holes--mobile">
+        {mobileOrder.map((index) => (
           <GameHole
             key={index}
             index={index}

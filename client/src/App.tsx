@@ -159,6 +159,18 @@ function App() {
     }
   }, [game, match]);
 
+  useEffect(() => {
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+    };
+
+    if (typeof orientation.lock === "function") {
+      orientation.lock("portrait").catch(() => {
+        // The browser does not allow orientation locking.
+      });
+    }
+  }, []);
+
   function findOpponent() {
     const socket = socketRef.current;
     if (!socket || !connected || lobbyStatus === "searching") {

@@ -24,8 +24,6 @@ export function TurnTimer({ remainingSeconds }: TurnTimerProps) {
       <div className="turn-timer__track">
         <div className="turn-timer__progress" style={{ width: `${percentage}%` }} />
       </div>
-      {isUrgent && <p className="turn-timer__message">Hurry! Time is running out.</p>}
-      {isWarning && <p className="turn-timer__message">Your turn is almost over.</p>}
     </section>
   );
 }

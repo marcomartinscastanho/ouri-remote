@@ -1,21 +1,14 @@
 .game-board {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 900px;
   margin: 0 auto;
-  padding: clamp(0.75rem, 3vw, 1.75rem);
+  padding: clamp(1rem, 4vw, 1.75rem);
   background: #eeefe8;
   border: 1px solid #e0e2d9;
   border-radius: var(--radius-lg);
   box-shadow: inset 0 2px 8px rgb(0 0 0 / 3%);
-}
-
-.game-board__holes {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(10px, 2vw, 18px);
-  width: 100%;
-  align-items: center;
-  justify-items: center;
 }
 
 .game-board__legend {
@@ -48,19 +41,50 @@
   background: #d69e36;
 }
 
+/* Desktop board: two horizontal rows. */
+.game-board__holes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(10px, 2vw, 18px);
+  width: 100%;
+  align-items: center;
+  justify-items: center;
+}
+
+.game-board__holes--mobile {
+  display: none;
+}
+
+/* Mobile board: two vertical columns. */
 @media (max-width: 600px) {
   .game-board {
+    flex: 1;
+    min-height: 0;
     max-width: none;
-    padding: 12px;
+    padding: 8px;
     border-radius: 14px;
   }
 
-  .game-board__holes {
-    gap: clamp(6px, 2vw, 12px);
+  .game-board__legend {
+    flex-shrink: 0;
+    gap: 12px;
+    margin: 0 0 6px;
+    font-size: 0.6rem;
   }
 
-  .game-board__legend {
-    margin-bottom: 10px;
-    font-size: 0.65rem;
+  .game-board__holes:not(.game-board__holes--mobile) {
+    display: none;
+  }
+
+  .game-board__holes--mobile {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(6, minmax(0, 1fr));
+    grid-auto-flow: column;
+    gap: clamp(6px, 1.5vh, 12px);
+    justify-items: center;
+    align-items: center;
   }
 }
