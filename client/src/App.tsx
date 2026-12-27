@@ -11,6 +11,7 @@ import type {
 } from "@ouri-remote/shared";
 
 import { PlayerPanel } from "./components/PlayerPanel";
+import { TurnTimer } from "./components/TurnTimer";
 import { createGameSocket } from "./network/socket";
 
 type LobbyStatus = "idle" | "searching" | "matched" | "error";
@@ -196,7 +197,7 @@ function App() {
                 ? "Your turn — choose a hole"
                 : `Waiting for ${match.room.players[game.state.currentPlayer].name}...`}
           </h3>
-          {game?.state.status === "playing" && <p>Time remaining: {remainingSeconds ?? "--"} seconds</p>}
+          {game.state.status === "playing" && <TurnTimer remainingSeconds={remainingSeconds} />}
           <div
             style={{
               display: "grid",
