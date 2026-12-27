@@ -5,12 +5,14 @@ interface GameBoardProps {
   board: number[];
   eligibleMoves: number[];
   lastMoveIndices: number[];
+  yourPlayerNumber: 1 | 2;
   onPlayMove: (index: number) => void;
 }
 
-const BOARD_DISPLAY_ORDER = [0, 11, 1, 10, 2, 9, 3, 8, 4, 7, 5, 6];
+export function GameBoard({ board, eligibleMoves, lastMoveIndices, yourPlayerNumber, onPlayMove }: GameBoardProps) {
+  const displayOrder =
+    yourPlayerNumber === 1 ? [11, 10, 9, 8, 7, 6, 0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0, 6, 7, 8, 9, 10, 11];
 
-export function GameBoard({ board, eligibleMoves, lastMoveIndices, onPlayMove }: GameBoardProps) {
   return (
     <section className="game-board" aria-label="Game board">
       <div className="game-board__legend">
@@ -24,7 +26,7 @@ export function GameBoard({ board, eligibleMoves, lastMoveIndices, onPlayMove }:
         </span>
       </div>
       <div className="game-board__holes">
-        {BOARD_DISPLAY_ORDER.map((index) => (
+        {displayOrder.map((index) => (
           <GameHole
             key={index}
             index={index}

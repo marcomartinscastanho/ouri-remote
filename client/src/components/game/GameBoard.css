@@ -1,8 +1,8 @@
 .game-board {
   width: 100%;
-  max-width: 460px;
+  max-width: 900px;
   margin: 0 auto;
-  padding: clamp(1rem, 4vw, 1.75rem);
+  padding: clamp(0.75rem, 3vw, 1.75rem);
   background: #eeefe8;
   border: 1px solid #e0e2d9;
   border-radius: var(--radius-lg);
@@ -11,9 +11,11 @@
 
 .game-board__holes {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(10px, 2vw, 18px);
+  width: 100%;
+  align-items: center;
   justify-items: center;
-  gap: clamp(0.55rem, 2vw, 0.9rem);
 }
 
 .game-board__legend {
@@ -46,13 +48,19 @@
   background: #d69e36;
 }
 
-@media (max-width: 380px) {
+@media (max-width: 600px) {
   .game-board {
-    padding: 0.9rem;
+    max-width: none;
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  .game-board__holes {
+    gap: clamp(6px, 2vw, 12px);
   }
 
   .game-board__legend {
-    gap: 0.65rem;
+    margin-bottom: 10px;
     font-size: 0.65rem;
   }
 }

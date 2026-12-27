@@ -1,6 +1,7 @@
 .game-hole {
   display: grid;
-  width: clamp(52px, 10vw, 76px);
+  width: 100%;
+  max-width: 76px;
   aspect-ratio: 1;
   place-items: center;
   padding: 0;
@@ -8,7 +9,7 @@
   background: #e9e9df;
   border: 2px solid #d9dbcf;
   border-radius: 50%;
-  font-size: clamp(1.1rem, 3vw, 1.5rem);
+  font-size: clamp(0.95rem, 3vw, 1.5rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   box-shadow: inset 0 2px 5px rgb(0 0 0 / 5%);
@@ -48,11 +49,5 @@
 
 .game-hole:focus-visible {
   outline: 3px solid var(--focus-ring);
-  outline-offset: 4px;
-}
-
-@media (max-width: 380px) {
-  .game-hole {
-    width: clamp(44px, 12vw, 58px);
-  }
+  outline-offset: 3px;
 }

@@ -66,3 +66,33 @@
 .turn-timer--urgent .turn-timer__progress {
   background: #dc5555;
 }
+
+@media (max-width: 600px) {
+  .turn-timer {
+    margin: 0;
+    padding: 6px 10px;
+    background: transparent;
+    border: 0;
+  }
+
+  .turn-timer__header {
+    margin-bottom: 5px;
+  }
+
+  .turn-timer__label {
+    font-size: 0.6rem;
+  }
+
+  .turn-timer__value {
+    font-size: 1rem;
+  }
+
+  .turn-timer__track {
+    height: 4px;
+  }
+
+  .turn-timer__message {
+    margin: 4px 0 0;
+    font-size: 0.65rem;
+  }
+}

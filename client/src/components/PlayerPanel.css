@@ -99,3 +99,43 @@
   background: var(--accent);
   border-radius: 999px;
 }
+
+@media (max-width: 600px) {
+  .player-panel {
+    padding: 8px 10px;
+    border-radius: 10px;
+  }
+
+  .player-panel__label {
+    gap: 5px;
+    font-size: 0.65rem;
+  }
+
+  .player-panel__you {
+    padding: 2px 4px;
+    font-size: 0.55rem;
+  }
+
+  .player-panel__turn {
+    font-size: 0.65rem;
+  }
+
+  .player-panel__name {
+    margin-top: 4px;
+    font-size: 0.8rem;
+  }
+
+  .player-panel__score {
+    margin-top: 4px;
+    font-size: 1.35rem;
+  }
+
+  .player-panel__target {
+    font-size: 0.7rem;
+  }
+
+  .player-panel__progress {
+    height: 4px;
+    margin-top: 6px;
+  }
+}

@@ -23,15 +23,8 @@ export function Lobby({ connected, name, status, message, onNameChange, onFindOp
             <span className="lobby__brand-icon">◈</span>
             <span>OURI</span>
           </div>
-          <h1 className="lobby__title">
-            Think ahead.
-            <br />
-            <span>Play smart.</span>
-          </h1>
-          <p className="lobby__description">
-            Challenge another player in a battle of strategy. Choose your moves carefully and be the first to reach 25
-            points.
-          </p>
+          <h1 className="lobby__title">Find a match</h1>
+          <p className="lobby__description">First to 25 points wins. Choose your moves carefully.</p>
         </header>
         <section className="lobby__card">
           <div className="lobby__card-heading">

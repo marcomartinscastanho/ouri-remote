@@ -80,6 +80,7 @@ export function GameScreen({
           board={board}
           eligibleMoves={canPlay ? eligibleMoves : []}
           lastMoveIndices={lastMoveIndices}
+          yourPlayerNumber={players[1].isYou ? 1 : 2}
           onPlayMove={onPlayMove}
         />
       </section>
