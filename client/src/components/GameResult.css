@@ -1,0 +1,75 @@
+.game-result {
+  width: 100%;
+  max-width: 480px;
+  margin: 2rem auto 0;
+  padding: 3rem 2rem;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.game-result__icon {
+  margin-bottom: 1rem;
+  font-size: 3.5rem;
+}
+
+.game-result__eyebrow {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.game-result__title {
+  margin: 0.5rem 0;
+  font-size: clamp(2rem, 6vw, 2.75rem);
+  letter-spacing: -0.04em;
+}
+
+.game-result--won .game-result__title {
+  color: var(--accent-dark);
+}
+
+.game-result--lost .game-result__title {
+  color: var(--text);
+}
+
+.game-result__message {
+  margin: 0.75rem 0 1.75rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.game-result__button {
+  min-height: 48px;
+  padding: 0.75rem 1.5rem;
+  color: white;
+  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    transform 160ms ease;
+}
+
+.game-result__button:hover {
+  background: var(--accent-dark);
+  transform: translateY(-1px);
+}
+
+.game-result__button:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .game-result {
+    padding: 2.25rem 1.25rem;
+  }
+}

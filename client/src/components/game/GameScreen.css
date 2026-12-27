@@ -1,0 +1,130 @@
+.game-screen {
+  width: 100%;
+  max-width: 900px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 2.5rem);
+}
+
+.game-screen__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.game-screen__eyebrow {
+  margin: 0 0 0.35rem;
+  color: var(--accent-dark);
+  font-size: 0.7rem;
+  font-weight: 750;
+  letter-spacing: 0.13em;
+}
+
+.game-screen__title {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.4rem, 4vw, 2rem);
+  letter-spacing: -0.045em;
+}
+
+.game-screen__leave {
+  min-height: 40px;
+  padding: 0.6rem 1rem;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.game-screen__leave:hover {
+  color: #b33a3a;
+  background: #fff0ef;
+  border-color: #f0c7c3;
+}
+
+.game-screen__players {
+  display: flex;
+  gap: 1rem;
+}
+
+.game-screen__play-area {
+  width: 100%;
+  max-width: 520px;
+  margin: 2rem auto 0;
+  text-align: center;
+}
+
+.game-screen__turn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+}
+
+.game-screen__turn-indicator {
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+.game-screen__turn h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.2rem;
+  letter-spacing: -0.025em;
+}
+
+.game-screen__instruction {
+  margin: 0.5rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.game-screen__feedback {
+  min-height: 1.25rem;
+  margin: 0.8rem 0 0;
+  color: var(--accent-dark);
+  font-size: 0.8rem;
+}
+
+.game-screen__footer {
+  margin-top: 2rem;
+  padding-bottom: 1rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .game-screen {
+    padding: 1.1rem 0.85rem;
+  }
+
+  .game-screen__header {
+    margin-bottom: 1.25rem;
+  }
+
+  .game-screen__players {
+    gap: 0.6rem;
+  }
+
+  .game-screen__play-area {
+    margin-top: 1.5rem;
+  }
+
+  .game-screen__leave {
+    padding: 0.5rem 0.7rem;
+    font-size: 0.75rem;
+  }
+}

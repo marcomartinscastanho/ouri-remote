@@ -1,0 +1,68 @@
+.turn-timer {
+  width: 100%;
+  margin: 1.25rem auto;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.turn-timer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.turn-timer__label {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.turn-timer__value {
+  color: var(--accent-dark);
+  font-size: 1.5rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-timer__track {
+  height: 6px;
+  overflow: hidden;
+  background: var(--border);
+  border-radius: 999px;
+}
+
+.turn-timer__progress {
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 250ms linear;
+}
+
+.turn-timer__message {
+  margin: 0.75rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.turn-timer--warning .turn-timer__value,
+.turn-timer--warning .turn-timer__message {
+  color: #b7791f;
+}
+
+.turn-timer--warning .turn-timer__progress {
+  background: #d69e36;
+}
+
+.turn-timer--urgent .turn-timer__value,
+.turn-timer--urgent .turn-timer__message {
+  color: #c53030;
+}
+
+.turn-timer--urgent .turn-timer__progress {
+  background: #dc5555;
+}

@@ -1,3 +1,5 @@
+import "./PlayerPanel.css";
+
 interface PlayerPanelProps {
   name: string;
   score: number;
@@ -8,24 +10,23 @@ interface PlayerPanelProps {
 
 export function PlayerPanel({ name, score, playerNumber, isCurrentTurn, isYou }: PlayerPanelProps) {
   return (
-    <div
-      style={{
-        flex: 1,
-        padding: "16px",
-        borderRadius: "12px",
-        border: isCurrentTurn ? "2px solid #16a34a" : "1px solid #ccc",
-        background: isCurrentTurn ? "#f0fdf4" : "#f9fafb",
-      }}
+    <section
+      className={`player-panel ${isCurrentTurn ? "player-panel--active" : ""}`}
+      aria-label={`Player ${playerNumber}: ${name}, score ${score}`}
     >
-      <div style={{ fontSize: "13px", color: "#666" }}>
-        Player {playerNumber} {isYou && "(You)"}
+      <div className="player-panel__top">
+        <span className="player-panel__label">
+          Player {playerNumber}
+          {isYou && <span className="player-panel__you">YOU</span>}
+        </span>
+        {isCurrentTurn && <span className="player-panel__turn">Playing</span>}
       </div>
-      <div style={{ fontSize: "18px", fontWeight: "bold", marginTop: "4px" }}>{name}</div>
-      <div style={{ fontSize: "28px", fontWeight: "bold", marginTop: "8px" }}>
+      <div className="player-panel__name">{name}</div>
+      <div className="player-panel__score">
         {score}
-        <span style={{ fontSize: "14px", fontWeight: "normal", color: "#666" }}> / 25</span>
+        <span className="player-panel__target"> / 25</span>
       </div>
-      {isCurrentTurn && <div style={{ color: "#15803d", fontWeight: "bold", marginTop: "8px" }}>Your turn</div>}
-    </div>
+      <progress className="player-panel__progress" value={score} max={25} aria-label={`${name}'s score`} />
+    </section>
   );
 }

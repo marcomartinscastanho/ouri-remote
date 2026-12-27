@@ -1,6 +1,6 @@
-import { CLIENT_EVENTS, SERVER_EVENTS, getEligibleMoves } from "@ouri-remote/shared";
 import { useEffect, useRef, useState } from "react";
-import type { Socket } from "socket.io-client";
+
+import { CLIENT_EVENTS, SERVER_EVENTS, getEligibleMoves } from "@ouri-remote/shared";
 
 import type {
   AutoMovePlayedPayload,
@@ -10,17 +10,18 @@ import type {
 } from "@ouri-remote/shared";
 
 import { GameResult } from "./components/GameResult";
-import { PlayerPanel } from "./components/PlayerPanel";
-import { TurnTimer } from "./components/TurnTimer";
+import { GameScreen } from "./components/game/GameScreen";
+import { Lobby } from "./components/lobby/Lobby";
 import { createGameSocket } from "./network/socket";
+
+import "./App.css";
 
 type LobbyStatus = "idle" | "searching" | "matched" | "error";
 
 function App() {
-  const [socket, setSocket] = useState<Socket | null>(null);
+  const socketRef = useRef<ReturnType<typeof createGameSocket> | null>(null);
   const [connected, setConnected] = useState(false);
   const [name, setName] = useState("");
-  const [status, setStatus] = useState("Connecting...");
   const [match, setMatch] = useState<MatchFoundPayload | null>(null);
   const [game, setGame] = useState<GameStatePayload | null>(null);
   const [lobbyStatus, setLobbyStatus] = useState<LobbyStatus>("idle");
@@ -32,60 +33,81 @@ function App() {
   const previousGameRef = useRef<GameStatePayload | null>(null);
   const automaticMoveRef = useRef<number | null>(null);
 
+  // Socket connection and event listeners
   useEffect(() => {
-    const newSocket = createGameSocket();
+    const socket = createGameSocket();
+    socketRef.current = socket;
 
-    newSocket.on("connect", () => {
+    socket.on("connect", () => {
       setConnected(true);
-      setStatus("Connected. Ready to play.");
+      setLobbyMessage("Ready to play.");
     });
 
-    newSocket.on("disconnect", () => {
+    socket.on("disconnect", () => {
       setConnected(false);
-      setStatus("Disconnected from server.");
+      setLobbyMessage("Disconnected from the server. Reconnecting...");
+      setGameFeedback("Connection lost. The game may have ended.");
     });
 
-    newSocket.on(SERVER_EVENTS.QUEUE_JOINED, () => {
+    socket.on("connect_error", (error) => {
+      console.error("SOCKET CONNECT ERROR:", error.message);
+    });
+
+    socket.on(SERVER_EVENTS.QUEUE_JOINED, () => {
       setLobbyStatus("searching");
       setLobbyMessage("Waiting for an opponent...");
     });
 
-    newSocket.on(SERVER_EVENTS.MATCH_FOUND, (payload: MatchFoundPayload) => {
+    socket.on(SERVER_EVENTS.MATCH_FOUND, (payload: MatchFoundPayload) => {
+      console.log("MATCH SOCKET CHECK:", {
+        currentSocketId: socket.id,
+        yourPlayerId: payload.yourPlayerId,
+        matches: socket.id === payload.yourPlayerId,
+      });
+      previousGameRef.current = null;
+      automaticMoveRef.current = null;
       setMatch(payload);
+      setGame(null);
+      setLastMoveIndices([]);
+      setGameFeedback("");
       setLobbyStatus("matched");
       setLobbyMessage("Opponent found!");
     });
 
-    newSocket.on(SERVER_EVENTS.TURN_STARTED, (payload: TurnStartedPayload) => {
+    socket.on(SERVER_EVENTS.TURN_STARTED, (payload: TurnStartedPayload) => {
       setTurnDeadline(payload.deadline);
     });
 
-    newSocket.on(SERVER_EVENTS.AUTO_MOVE_PLAYED, (payload: AutoMovePlayedPayload) => {
+    socket.on(SERVER_EVENTS.AUTO_MOVE_PLAYED, (payload: AutoMovePlayedPayload) => {
       automaticMoveRef.current = payload.playerNumber;
     });
 
-    newSocket.on(SERVER_EVENTS.MATCHMAKING_ERROR, (payload: { message: string }) => {
-      setLobbyStatus("idle");
+    socket.on(SERVER_EVENTS.MATCHMAKING_ERROR, (payload: { message: string }) => {
+      setLobbyStatus("error");
       setLobbyMessage(payload.message);
     });
 
-    newSocket.on(SERVER_EVENTS.GAME_STATE_UPDATED, (payload: GameStatePayload) => {
+    socket.on(SERVER_EVENTS.GAME_STATE_UPDATED, (payload: GameStatePayload) => {
       setGame(payload);
     });
 
-    newSocket.on(SERVER_EVENTS.GAME_MOVE_REJECTED, (payload: { message: string }) => {
-      setStatus(payload.message);
+    socket.on(SERVER_EVENTS.GAME_MOVE_REJECTED, (payload: { message: string }) => {
+      setGameFeedback(payload.message);
     });
 
-    newSocket.connect();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSocket(newSocket);
+    socket.on("connect", () => {
+      console.log("SOCKET CONNECTED:", socket.id);
+    });
+
+    socket.connect();
 
     return () => {
-      newSocket.disconnect();
+      socket.disconnect();
+      socketRef.current = null;
     };
   }, []);
 
+  // Countdown
   useEffect(() => {
     if (!turnDeadline) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -104,13 +126,16 @@ function App() {
     return () => window.clearInterval(interval);
   }, [turnDeadline]);
 
+  // Detect board changes, captures and automatic moves
   useEffect(() => {
     if (!game) return;
 
     const previous = previousGameRef.current;
     previousGameRef.current = game;
-    // The first received state initializes the comparison.
+
+    // First received state initializes the comparison.
     if (!previous || previous.version === game.version) return;
+
     const changedHoles = game.state.board
       .map((pieces, index) => (pieces !== previous.state.board[index] ? index : -1))
       .filter((index) => index !== -1);
@@ -135,32 +160,55 @@ function App() {
   }, [game, match]);
 
   function findOpponent() {
-    if (!socket || !connected || lobbyStatus !== "idle") {
+    const socket = socketRef.current;
+    if (!socket || !connected || lobbyStatus === "searching") {
       return;
     }
+
     setMatch(null);
     setGame(null);
+    setLastMoveIndices([]);
+    setGameFeedback("");
+    previousGameRef.current = null;
+    automaticMoveRef.current = null;
+
     setLobbyStatus("searching");
     setLobbyMessage("Searching for an opponent...");
+
     socket.emit(CLIENT_EVENTS.JOIN_QUEUE, { name });
   }
 
   function cancelSearch() {
-    if (!socket || lobbyStatus !== "searching") {
-      return;
-    }
+    const socket = socketRef.current;
+    if (!socket || lobbyStatus !== "searching") return;
     socket.emit(CLIENT_EVENTS.LEAVE_QUEUE);
+
     setLobbyStatus("idle");
     setLobbyMessage("Search cancelled.");
   }
 
   function playMove(holeIndex: number) {
+    const socket = socketRef.current;
     if (!socket || !match || !game) return;
     socket.emit(CLIENT_EVENTS.PLAY_MOVE, {
       roomId: game.roomId,
       holeIndex,
       expectedVersion: game.version,
     });
+    console.log("PLAY_MOVE", {
+      socketId: socket?.id,
+      roomId: game?.roomId,
+      holeIndex,
+      expectedVersion: game?.version,
+      match,
+    });
+  }
+
+  function leaveGame() {
+    const confirmed = window.confirm("Are you sure you want to leave? You will forfeit the game.");
+    if (confirmed) {
+      socketRef.current?.emit(CLIENT_EVENTS.LEAVE_GAME);
+    }
   }
 
   function returnToLobby() {
@@ -177,140 +225,74 @@ function App() {
     automaticMoveRef.current = null;
   }
 
-  const eligibleMoves = game ? getEligibleMoves(game.state) : [];
-  const canPlay =
-    !!match && !!game && game.state.status === "playing" && game.state.currentPlayer === match.yourPlayerNumber;
+  // Lobby
+  if (!match) {
+    return (
+      <Lobby
+        connected={connected}
+        name={name}
+        status={lobbyStatus}
+        message={lobbyMessage}
+        onNameChange={setName}
+        onFindOpponent={findOpponent}
+        onCancelSearch={cancelSearch}
+      />
+    );
+  }
+
+  // Waiting for the initial game state
+  if (!game) {
+    return (
+      <main className="app-loading">
+        <div className="app-loading__spinner" />
+        <p>Preparing your game...</p>
+      </main>
+    );
+  }
+
+  // Game finished
+  if (game.state.status === "finished") {
+    const opponentNumber = match.yourPlayerNumber === 1 ? 2 : 1;
+    return (
+      <main className="app-result">
+        <GameResult
+          winner={game.state.winner}
+          yourPlayerNumber={match.yourPlayerNumber}
+          opponentName={match.room.players[opponentNumber].name}
+          onReturnToLobby={returnToLobby}
+        />
+      </main>
+    );
+  }
+
+  // Active game
+  const eligibleMoves = getEligibleMoves(game.state);
+  const canPlay = game.state.status === "playing" && game.state.currentPlayer === match.yourPlayerNumber;
 
   return (
-    <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
-      <h1>Strategy Game</h1>
-      <p>
-        Server: <strong>{connected ? "Connected" : "Disconnected"}</strong>
-      </p>
-      {!match && (
-        <>
-          <label htmlFor="player-name">Your name (optional)</label>
-          <input
-            id="player-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={20}
-            disabled={lobbyStatus === "searching"}
-            placeholder="Your name"
-          />
-          {lobbyStatus === "idle" && (
-            <button onClick={findOpponent} disabled={!connected}>
-              Find opponent
-            </button>
-          )}
-          {lobbyStatus === "searching" && <button onClick={cancelSearch}>Cancel search</button>}
-        </>
-      )}
-      <p>{lobbyMessage}</p>
-      {match && game && (
-        <>
-          <h2>Game room</h2>
-          <div
-            style={{
-              display: "flex",
-              gap: "12px",
-              marginTop: "16px",
-              marginBottom: "20px",
-            }}
-          >
-            <PlayerPanel
-              playerNumber={1}
-              name={match.room.players[1].name}
-              score={game.state.players[1].score}
-              isCurrentTurn={game.state.currentPlayer === 1}
-              isYou={match.yourPlayerNumber === 1}
-            />
-            <PlayerPanel
-              playerNumber={2}
-              name={match.room.players[2].name}
-              score={game.state.players[2].score}
-              isCurrentTurn={game.state.currentPlayer === 2}
-              isYou={match.yourPlayerNumber === 2}
-            />
-          </div>
-          {game.state.status === "finished" ? (
-            <GameResult
-              winner={game.state.winner}
-              yourPlayerNumber={match.yourPlayerNumber}
-              opponentName={match.room.players[match.yourPlayerNumber === 1 ? 2 : 1].name}
-              onReturnToLobby={returnToLobby}
-            />
-          ) : (
-            <>
-              <h3 style={{ textAlign: "center" }}>
-                {canPlay
-                  ? "Your turn — choose a hole"
-                  : `Waiting for ${match.room.players[game.state.currentPlayer].name}...`}
-              </h3>
-              <p
-                aria-live="polite"
-                style={{
-                  textAlign: "center",
-                  minHeight: "24px",
-                  color: "#666",
-                  fontSize: "14px",
-                }}
-              >
-                {gameFeedback}
-              </p>
-              <TurnTimer remainingSeconds={remainingSeconds} />
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, 60px)",
-                  gap: "8px",
-                  marginTop: "24px",
-                }}
-              >
-                {[0, 11, 1, 10, 2, 9, 3, 8, 4, 7, 5, 6].map((index) => {
-                  const pieces = game.state.board[index];
-                  const eligible = canPlay && eligibleMoves.includes(index);
-                  const wasChanged = lastMoveIndices.includes(index);
-                  return (
-                    <button
-                      key={index}
-                      onClick={() => playMove(index)}
-                      disabled={!eligible}
-                      style={{
-                        height: "60px",
-                        width: "60px",
-                        borderRadius: "50%",
-                        border: eligible ? "3px solid green" : wasChanged ? "3px solid #d97706" : "1px solid #999",
-                        background: eligible ? "#d9f7d9" : wasChanged ? "#fef3c7" : "#eee",
-                        cursor: eligible ? "pointer" : "default",
-                        fontSize: "18px",
-                        transition: "background 200ms ease, border 200ms ease",
-                      }}
-                    >
-                      {pieces || ""}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <p>Game version: {game.version}</p>
-
-              <button
-                onClick={() => {
-                  const confirmed = window.confirm("Are you sure you want to leave? You will forfeit the game.");
-
-                  if (confirmed) {
-                    socket?.emit(CLIENT_EVENTS.LEAVE_GAME);
-                  }
-                }}
-              >
-                Leave game
-              </button>
-            </>
-          )}
-        </>
-      )}
-    </main>
+    <GameScreen
+      players={{
+        1: {
+          name: match.room.players[1].name,
+          score: game.state.players[1].score,
+          isYou: match.yourPlayerNumber === 1,
+        },
+        2: {
+          name: match.room.players[2].name,
+          score: game.state.players[2].score,
+          isYou: match.yourPlayerNumber === 2,
+        },
+      }}
+      currentPlayer={game.state.currentPlayer}
+      canPlay={canPlay}
+      board={game.state.board}
+      eligibleMoves={eligibleMoves}
+      lastMoveIndices={lastMoveIndices}
+      remainingSeconds={remainingSeconds}
+      feedback={gameFeedback}
+      onPlayMove={playMove}
+      onLeaveGame={leaveGame}
+    />
   );
 }
 
