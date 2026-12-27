@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import type { Socket } from "socket.io-client";
-
 import { CLIENT_EVENTS, SERVER_EVENTS, getEligibleMoves } from "@ouri-remote/shared";
+import { useEffect, useRef, useState } from "react";
+import type { Socket } from "socket.io-client";
 
 import type {
   AutoMovePlayedPayload,
@@ -10,6 +9,7 @@ import type {
   TurnStartedPayload,
 } from "@ouri-remote/shared";
 
+import { GameResult } from "./components/GameResult";
 import { PlayerPanel } from "./components/PlayerPanel";
 import { TurnTimer } from "./components/TurnTimer";
 import { createGameSocket } from "./network/socket";
@@ -27,6 +27,10 @@ function App() {
   const [lobbyMessage, setLobbyMessage] = useState("Ready to play.");
   const [turnDeadline, setTurnDeadline] = useState<number | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [lastMoveIndices, setLastMoveIndices] = useState<number[]>([]);
+  const [gameFeedback, setGameFeedback] = useState("");
+  const previousGameRef = useRef<GameStatePayload | null>(null);
+  const automaticMoveRef = useRef<number | null>(null);
 
   useEffect(() => {
     const newSocket = createGameSocket();
@@ -57,7 +61,7 @@ function App() {
     });
 
     newSocket.on(SERVER_EVENTS.AUTO_MOVE_PLAYED, (payload: AutoMovePlayedPayload) => {
-      setStatus(`Player ${payload.playerNumber} ran out of time. An automatic move was played.`);
+      automaticMoveRef.current = payload.playerNumber;
     });
 
     newSocket.on(SERVER_EVENTS.MATCHMAKING_ERROR, (payload: { message: string }) => {
@@ -100,6 +104,36 @@ function App() {
     return () => window.clearInterval(interval);
   }, [turnDeadline]);
 
+  useEffect(() => {
+    if (!game) return;
+
+    const previous = previousGameRef.current;
+    previousGameRef.current = game;
+    // The first received state initializes the comparison.
+    if (!previous || previous.version === game.version) return;
+    const changedHoles = game.state.board
+      .map((pieces, index) => (pieces !== previous.state.board[index] ? index : -1))
+      .filter((index) => index !== -1);
+
+    setLastMoveIndices(changedHoles);
+
+    const playerNumber = previous.state.currentPlayer;
+    const previousScore = previous.state.players[playerNumber].score;
+    const currentScore = game.state.players[playerNumber].score;
+    const capturedPieces = currentScore - previousScore;
+    const automaticPlayer = automaticMoveRef.current;
+    automaticMoveRef.current = null;
+    const playerName = match?.room.players[playerNumber].name ?? `Player ${playerNumber}`;
+
+    if (capturedPieces > 0) {
+      setGameFeedback(`${playerName} captured ${capturedPieces} piece${capturedPieces === 1 ? "" : "s"}!`);
+    } else if (automaticPlayer !== null) {
+      setGameFeedback(`${playerName}'s automatic move was played because time ran out.`);
+    } else {
+      setGameFeedback(`${playerName} played a move.`);
+    }
+  }, [game, match]);
+
   function findOpponent() {
     if (!socket || !connected || lobbyStatus !== "idle") {
       return;
@@ -127,6 +161,20 @@ function App() {
       holeIndex,
       expectedVersion: game.version,
     });
+  }
+
+  function returnToLobby() {
+    setMatch(null);
+    setGame(null);
+    setLobbyStatus("idle");
+    setLobbyMessage("Game finished. Find another opponent!");
+    setTurnDeadline(null);
+    setRemainingSeconds(null);
+    setLastMoveIndices([]);
+    setGameFeedback("");
+
+    previousGameRef.current = null;
+    automaticMoveRef.current = null;
   }
 
   const eligibleMoves = game ? getEligibleMoves(game.state) : [];
@@ -162,7 +210,6 @@ function App() {
       {match && game && (
         <>
           <h2>Game room</h2>
-
           <div
             style={{
               display: "flex",
@@ -178,7 +225,6 @@ function App() {
               isCurrentTurn={game.state.currentPlayer === 1}
               isYou={match.yourPlayerNumber === 1}
             />
-
             <PlayerPanel
               playerNumber={2}
               name={match.room.players[2].name}
@@ -187,61 +233,81 @@ function App() {
               isYou={match.yourPlayerNumber === 2}
             />
           </div>
+          {game.state.status === "finished" ? (
+            <GameResult
+              winner={game.state.winner}
+              yourPlayerNumber={match.yourPlayerNumber}
+              opponentName={match.room.players[match.yourPlayerNumber === 1 ? 2 : 1].name}
+              onReturnToLobby={returnToLobby}
+            />
+          ) : (
+            <>
+              <h3 style={{ textAlign: "center" }}>
+                {canPlay
+                  ? "Your turn — choose a hole"
+                  : `Waiting for ${match.room.players[game.state.currentPlayer].name}...`}
+              </h3>
+              <p
+                aria-live="polite"
+                style={{
+                  textAlign: "center",
+                  minHeight: "24px",
+                  color: "#666",
+                  fontSize: "14px",
+                }}
+              >
+                {gameFeedback}
+              </p>
+              <TurnTimer remainingSeconds={remainingSeconds} />
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2, 60px)",
+                  gap: "8px",
+                  marginTop: "24px",
+                }}
+              >
+                {[0, 11, 1, 10, 2, 9, 3, 8, 4, 7, 5, 6].map((index) => {
+                  const pieces = game.state.board[index];
+                  const eligible = canPlay && eligibleMoves.includes(index);
+                  const wasChanged = lastMoveIndices.includes(index);
+                  return (
+                    <button
+                      key={index}
+                      onClick={() => playMove(index)}
+                      disabled={!eligible}
+                      style={{
+                        height: "60px",
+                        width: "60px",
+                        borderRadius: "50%",
+                        border: eligible ? "3px solid green" : wasChanged ? "3px solid #d97706" : "1px solid #999",
+                        background: eligible ? "#d9f7d9" : wasChanged ? "#fef3c7" : "#eee",
+                        cursor: eligible ? "pointer" : "default",
+                        fontSize: "18px",
+                        transition: "background 200ms ease, border 200ms ease",
+                      }}
+                    >
+                      {pieces || ""}
+                    </button>
+                  );
+                })}
+              </div>
 
-          <h3 style={{ textAlign: "center" }}>
-            {game.state.status === "finished"
-              ? game.state.winner === match.yourPlayerNumber
-                ? "You won!"
-                : "You lost!"
-              : canPlay
-                ? "Your turn — choose a hole"
-                : `Waiting for ${match.room.players[game.state.currentPlayer].name}...`}
-          </h3>
-          {game.state.status === "playing" && <TurnTimer remainingSeconds={remainingSeconds} />}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, 60px)",
-              gap: "8px",
-              marginTop: "24px",
-            }}
-          >
-            {[0, 11, 1, 10, 2, 9, 3, 8, 4, 7, 5, 6].map((index) => {
-              const pieces = game.state.board[index];
-              const eligible = canPlay && eligibleMoves.includes(index);
+              <p>Game version: {game.version}</p>
 
-              return (
-                <button
-                  key={index}
-                  onClick={() => playMove(index)}
-                  disabled={!eligible}
-                  style={{
-                    height: "60px",
-                    width: "60px",
-                    borderRadius: "50%",
-                    border: eligible ? "3px solid green" : "1px solid #999",
-                    background: eligible ? "#d9f7d9" : "#eee",
-                    cursor: eligible ? "pointer" : "default",
-                    fontSize: "18px",
-                  }}
-                >
-                  {pieces || ""}
-                </button>
-              );
-            })}
-          </div>
+              <button
+                onClick={() => {
+                  const confirmed = window.confirm("Are you sure you want to leave? You will forfeit the game.");
 
-          <p>Game version: {game.version}</p>
-          <button
-            onClick={() => {
-              const confirmed = window.confirm("Are you sure you want to leave? You will forfeit the game.");
-              if (confirmed) {
-                socket?.emit(CLIENT_EVENTS.LEAVE_GAME);
-              }
-            }}
-          >
-            Leave game
-          </button>
+                  if (confirmed) {
+                    socket?.emit(CLIENT_EVENTS.LEAVE_GAME);
+                  }
+                }}
+              >
+                Leave game
+              </button>
+            </>
+          )}
         </>
       )}
     </main>
