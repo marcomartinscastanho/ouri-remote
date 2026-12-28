@@ -62,6 +62,12 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (player.socket?.id !== client.id) return;
     player.socket = null;
     player.disconnectedAt = Date.now();
+    if (room.state.currentPlayer === playerNumber) {
+      this.gameTimerService.pauseTurn(room.id);
+    }
+    this.gameSessionService.startReconnectGraceTimer(room.id, playerNumber, (roomId, disconnectedPlayerNumber) => {
+      this.finishByForfeit(roomId, "disconnected", disconnectedPlayerNumber);
+    });
     this.server.to(room.id).emit(SERVER_EVENTS.PLAYER_DISCONNECTED, {
       playerNumber,
     });
@@ -141,7 +147,6 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const reject = (message: string) => {
       client.emit(SERVER_EVENTS.GAME_MOVE_REJECTED, { message });
     };
-
     const room = this.roomsService.getRoom(payload.roomId);
     if (!room) {
       return reject("Game room not found.");
@@ -161,17 +166,14 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.handleTurnTimeout(room.id);
       return reject("Your turn expired. Your turn was skipped.");
     }
-
     const nextState = this.gameService.applyMove(room.state, playerNumber, payload.holeIndex);
     if (!nextState) {
       return reject("Invalid move.");
     }
-
     const updatedRoom = this.roomsService.updateGame(room.id, nextState);
     if (!updatedRoom) {
       return reject("Game room no longer exists.");
     }
-
     const update: GameStatePayload = {
       roomId: updatedRoom.id,
       state: updatedRoom.state,
@@ -183,6 +185,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.startTurnTimer(updatedRoom.id);
     } else {
       this.gameTimerService.clearTurn(updatedRoom.id);
+      this.gameSessionService.clearReconnectGraceTimer(updatedRoom.id, 1);
+      this.gameSessionService.clearReconnectGraceTimer(updatedRoom.id, 2);
       this.roomsService.removeRoom(updatedRoom.id);
     }
   }
@@ -195,7 +199,6 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       });
       return;
     }
-
     const result = this.gameSessionService.restorePlayer(payload.token, client);
     if (!result) {
       client.emit(SERVER_EVENTS.RECONNECT_FAILED, {
@@ -203,13 +206,19 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       });
       return;
     }
-
     const { room, playerNumber, player, previousSocket } = result;
+    this.gameSessionService.clearReconnectGraceTimer(room.id, playerNumber);
     if (previousSocket && previousSocket.id !== client.id) {
       previousSocket.disconnect(true);
     }
     await client.join(room.id);
-
+    const resumedDeadline = this.gameTimerService.resumeTurn(room.id, (roomId) => this.handleTurnTimeout(roomId));
+    if (resumedDeadline !== null) {
+      this.server.to(room.id).emit(SERVER_EVENTS.TURN_STARTED, {
+        deadline: resumedDeadline,
+        playerNumber: room.state.currentPlayer,
+      });
+    }
     const reconnectPayload: ReconnectSuccessPayload = {
       room: {
         roomId: room.id,
@@ -230,7 +239,6 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       version: room.version,
       turnDeadline: room.turnDeadline,
     };
-
     client.emit(SERVER_EVENTS.RECONNECTED, reconnectPayload);
     this.server.to(room.id).emit(SERVER_EVENTS.PLAYER_RECONNECTED, {
       playerNumber,
@@ -337,7 +345,6 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!room || room.state.status !== "playing") {
       return;
     }
-
     const loser = losingPlayer ?? room.state.currentPlayer;
     const winner: PlayerId = loser === 1 ? 2 : 1;
     const finalState = {
@@ -347,9 +354,7 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
     const updatedRoom = this.roomsService.updateGame(roomId, finalState);
     this.gameTimerService.clearTurn(roomId);
-
     if (!updatedRoom) return;
-
     const statePayload: GameStatePayload = {
       roomId,
       state: updatedRoom.state,
@@ -361,8 +366,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     };
     this.server.to(roomId).emit(SERVER_EVENTS.GAME_STATE_UPDATED, statePayload);
     this.server.to(roomId).emit(SERVER_EVENTS.GAME_FORFEIT, forfeitPayload);
-
-    // The game is finished; players can search again.
+    this.gameSessionService.clearReconnectGraceTimer(roomId, 1);
+    this.gameSessionService.clearReconnectGraceTimer(roomId, 2);
     this.roomsService.removeRoom(roomId);
     console.log(`Game ${roomId} finished by ${reason}. Winner: ${winner}`);
   }

@@ -64,6 +64,7 @@ describe("GameGateway", () => {
 
   afterEach(() => {
     gameTimerService.clearAll();
+    gameSessionService.clearAllReconnectGraceTimers();
     vi.useRealTimers();
   });
 
@@ -294,6 +295,50 @@ describe("GameGateway", () => {
       expect(room.players[1].disconnectedAt).toBeNull();
       expect(roomEmit).not.toHaveBeenCalledWith(SERVER_EVENTS.PLAYER_DISCONNECTED, { playerNumber: 1 });
     });
+
+    it("cancels the grace timer when the player reconnects", async () => {
+      const { player1, socket1, room } = createRoom();
+      const token = player1.reconnectToken;
+      gateway.handleDisconnect(socket1);
+      const newSocket = createSocket("new-socket");
+      await gateway.handleReconnect({ token }, newSocket);
+      vi.advanceTimersByTime(60_000);
+      expect(room.players[1].socket).toBe(newSocket);
+      expect(roomsService.getRoom(room.id)).toBe(room);
+      expect(roomEmit).not.toHaveBeenCalledWith(
+        SERVER_EVENTS.GAME_FORFEIT,
+        expect.objectContaining({ reason: "disconnected" }),
+      );
+    });
+
+    it("resumes the remaining turn time when reconnecting during the player's turn", async () => {
+      const { player1, socket1, room } = createRoom();
+      const token = player1.reconnectToken;
+      gameTimerService.startTurn(room.id, vi.fn(), 30_000);
+      vi.advanceTimersByTime(10_000);
+      gateway.handleDisconnect(socket1);
+      expect(room.turnDeadline).toBeNull();
+      const newSocket = createSocket("new-socket");
+      await gateway.handleReconnect({ token }, newSocket);
+      expect(room.turnDeadline).toBe(Date.now() + 20_000);
+      expect(roomEmit).toHaveBeenCalledWith(SERVER_EVENTS.TURN_STARTED, {
+        deadline: room.turnDeadline,
+        playerNumber: 1,
+      });
+    });
+
+    it("rejects reconnection after the grace period expires", async () => {
+      const { player1, socket1, room } = createRoom();
+      const token = player1.reconnectToken;
+      gateway.handleDisconnect(socket1);
+      vi.advanceTimersByTime(60_000);
+      const newSocket = createSocket("new-socket");
+      await gateway.handleReconnect({ token }, newSocket);
+      expect(newSocket.emit).toHaveBeenCalledWith(SERVER_EVENTS.RECONNECT_FAILED, {
+        message: "Your previous game could not be restored.",
+      });
+      expect(roomsService.getRoom(room.id)).toBeUndefined();
+    });
   });
 
   describe("handleDisconnect", () => {
@@ -311,6 +356,41 @@ describe("GameGateway", () => {
       gateway.handleDisconnect(socket);
       expect(matchmakingService.isQueued("unknown")).toBe(false);
       expect(socket.emit).toHaveBeenCalledWith(SERVER_EVENTS.QUEUE_JOINED, { position: 1 });
+    });
+
+    it("pauses the turn timer when the disconnected player owns the turn", () => {
+      const { socket1, room } = createRoom();
+      gameTimerService.startTurn(room.id, vi.fn(), 30_000);
+      vi.advanceTimersByTime(10_000);
+      gateway.handleDisconnect(socket1);
+      expect(room.turnDeadline).toBeNull();
+    });
+
+    it("does not pause the opponent's turn timer", () => {
+      const { socket1, room } = createRoom();
+      room.state = {
+        ...room.state,
+        currentPlayer: 2,
+      };
+      const onTimeout = vi.fn();
+      const deadline = gameTimerService.startTurn(room.id, onTimeout, 30_000);
+      gateway.handleDisconnect(socket1);
+      expect(room.turnDeadline).toBe(deadline);
+      vi.advanceTimersByTime(30_000);
+      expect(onTimeout).toHaveBeenCalledOnce();
+    });
+
+    it("forfeits the game when the grace period expires", () => {
+      const { socket1, room } = createRoom();
+      gateway.handleDisconnect(socket1);
+      vi.advanceTimersByTime(60_000);
+      expect(room.state.status).toBe("finished");
+      expect(room.state.winner).toBe(2);
+      expect(roomEmit).toHaveBeenCalledWith(SERVER_EVENTS.GAME_FORFEIT, {
+        winner: 2,
+        reason: "disconnected",
+      });
+      expect(roomsService.getRoom(room.id)).toBeUndefined();
     });
   });
 
