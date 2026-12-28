@@ -6,6 +6,8 @@ import type {
   AutoMovePlayedPayload,
   GameStatePayload,
   MatchFoundPayload,
+  ReconnectFailedPayload,
+  ReconnectSuccessPayload,
   TurnStartedPayload,
 } from "@ouri-remote/shared";
 
@@ -45,8 +47,15 @@ function App() {
     socketRef.current = socket;
 
     socket.on("connect", () => {
+      console.log("SOCKET CONNECTED:", socket.id);
       setConnected(true);
-      setLobbyMessage("Ready to play.");
+      const reconnectToken = localStorage.getItem("ouri-reconnect-token");
+      if (reconnectToken) {
+        setLobbyMessage("Restoring your game...");
+        socket.emit(CLIENT_EVENTS.RECONNECT, { token: reconnectToken });
+      } else {
+        setLobbyMessage("Ready to play.");
+      }
     });
 
     socket.on("disconnect", () => {
@@ -64,7 +73,50 @@ function App() {
       setLobbyMessage("Waiting for an opponent...");
     });
 
+    socket.on(SERVER_EVENTS.RECONNECTED, (payload: ReconnectSuccessPayload) => {
+      const reconnectToken = localStorage.getItem("ouri-reconnect-token");
+      if (!reconnectToken) return;
+      const restoredMatch: MatchFoundPayload = {
+        room: payload.room,
+        yourPlayerId: payload.yourPlayerId,
+        yourPlayerNumber: payload.yourPlayerNumber,
+        reconnectToken,
+      };
+      previousGameRef.current = {
+        roomId: payload.room.roomId,
+        state: payload.state,
+        version: payload.version,
+      };
+      automaticMoveRef.current = null;
+      setMatch(restoredMatch);
+      setGame({
+        roomId: payload.room.roomId,
+        state: payload.state,
+        version: payload.version,
+      });
+      setTurnDeadline(payload.turnDeadline);
+      setLastMoveIndices([]);
+      setGameFeedback("Game restored. Welcome back!");
+      setLobbyStatus("matched");
+      setLobbyMessage("Game restored.");
+    });
+
+    socket.on(SERVER_EVENTS.RECONNECT_FAILED, (payload: ReconnectFailedPayload) => {
+      localStorage.removeItem("ouri-reconnect-token");
+      setMatch(null);
+      setGame(null);
+      setTurnDeadline(null);
+      setRemainingSeconds(null);
+      setLastMoveIndices([]);
+      setGameFeedback("");
+      previousGameRef.current = null;
+      automaticMoveRef.current = null;
+      setLobbyStatus("idle");
+      setLobbyMessage(payload.message || "Your previous game could not be restored.");
+    });
+
     socket.on(SERVER_EVENTS.MATCH_FOUND, (payload: MatchFoundPayload) => {
+      localStorage.setItem("ouri-reconnect-token", payload.reconnectToken);
       console.log("MATCH SOCKET CHECK:", {
         currentSocketId: socket.id,
         yourPlayerId: payload.yourPlayerId,
@@ -95,14 +147,13 @@ function App() {
 
     socket.on(SERVER_EVENTS.GAME_STATE_UPDATED, (payload: GameStatePayload) => {
       setGame(payload);
+      if (payload.state.status === "finished") {
+        localStorage.removeItem("ouri-reconnect-token");
+      }
     });
 
     socket.on(SERVER_EVENTS.GAME_MOVE_REJECTED, (payload: { message: string }) => {
       setGameFeedback(payload.message);
-    });
-
-    socket.on("connect", () => {
-      console.log("SOCKET CONNECTED:", socket.id);
     });
 
     socket.connect();
@@ -182,17 +233,14 @@ function App() {
     if (!socket || !connected || lobbyStatus === "searching") {
       return;
     }
-
     setMatch(null);
     setGame(null);
     setLastMoveIndices([]);
     setGameFeedback("");
     previousGameRef.current = null;
     automaticMoveRef.current = null;
-
     setLobbyStatus("searching");
     setLobbyMessage("Searching for an opponent...");
-
     socket.emit(CLIENT_EVENTS.JOIN_QUEUE, { name });
   }
 
@@ -225,6 +273,7 @@ function App() {
   function leaveGame() {
     const confirmed = window.confirm("Are you sure you want to leave? You will forfeit the game.");
     if (confirmed) {
+      localStorage.removeItem("ouri-reconnect-token");
       socketRef.current?.emit(CLIENT_EVENTS.LEAVE_GAME);
     }
   }
@@ -238,7 +287,7 @@ function App() {
     setRemainingSeconds(null);
     setLastMoveIndices([]);
     setGameFeedback("");
-
+    localStorage.removeItem("ouri-reconnect-token");
     previousGameRef.current = null;
     automaticMoveRef.current = null;
   }
