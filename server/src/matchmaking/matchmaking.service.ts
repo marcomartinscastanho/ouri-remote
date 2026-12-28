@@ -44,4 +44,8 @@ export class MatchmakingService {
   isQueued(playerId: string): boolean {
     return this.waitingPlayers.some((player) => player.id === playerId);
   }
+
+  isSocketQueued(socketId: string): boolean {
+    return this.waitingPlayers.some((player) => player.socket.id === socketId);
+  }
 }
