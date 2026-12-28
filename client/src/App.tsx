@@ -21,7 +21,9 @@ type LobbyStatus = "idle" | "searching" | "matched" | "error";
 function App() {
   const socketRef = useRef<ReturnType<typeof createGameSocket> | null>(null);
   const [connected, setConnected] = useState(false);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => {
+    return localStorage.getItem("ouri-player-name") ?? "";
+  });
   const [match, setMatch] = useState<MatchFoundPayload | null>(null);
   const [game, setGame] = useState<GameStatePayload | null>(null);
   const [lobbyStatus, setLobbyStatus] = useState<LobbyStatus>("idle");
@@ -32,6 +34,10 @@ function App() {
   const [gameFeedback, setGameFeedback] = useState("");
   const previousGameRef = useRef<GameStatePayload | null>(null);
   const automaticMoveRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem("ouri-player-name", name);
+  }, [name]);
 
   // Socket connection and event listeners
   useEffect(() => {
