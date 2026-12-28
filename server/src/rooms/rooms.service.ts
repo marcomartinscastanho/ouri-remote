@@ -1,13 +1,15 @@
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 
-import { createInitialState, GameRoomInfo, GameState, PlayerInfo } from "@ouri-remote/shared";
-import { ConnectedPlayer } from "../matchmaking/matchmaking.types.js";
+import { createInitialState, type GameRoomInfo, type GameState, type PlayerInfo } from "@ouri-remote/shared";
+
+import type { ConnectedPlayer, RoomPlayer } from "../matchmaking/matchmaking.types.js";
+
 export interface ActiveRoom {
   id: string;
   players: {
-    1: ConnectedPlayer;
-    2: ConnectedPlayer;
+    1: RoomPlayer;
+    2: RoomPlayer;
   };
   state: GameState;
   version: number;
@@ -23,8 +25,8 @@ export class RoomsService {
     const room: ActiveRoom = {
       id: roomId,
       players: {
-        1: player1,
-        2: player2,
+        1: this.toRoomPlayer(player1),
+        2: this.toRoomPlayer(player2),
       },
       state: createInitialState(),
       version: 0,
@@ -34,8 +36,8 @@ export class RoomsService {
     return {
       roomId,
       players: {
-        1: this.toPlayerInfo(player1),
-        2: this.toPlayerInfo(player2),
+        1: this.toPlayerInfo(room.players[1]),
+        2: this.toPlayerInfo(room.players[2]),
       },
     };
   }
@@ -48,13 +50,6 @@ export class RoomsService {
     this.rooms.delete(roomId);
   }
 
-  private toPlayerInfo(player: ConnectedPlayer): PlayerInfo {
-    return {
-      id: player.id,
-      name: player.name,
-    };
-  }
-
   updateGame(roomId: string, state: GameState): ActiveRoom | undefined {
     const room = this.rooms.get(roomId);
     if (!room) return undefined;
@@ -63,13 +58,48 @@ export class RoomsService {
     return room;
   }
 
-  isPlayerInRoom(playerId: string): boolean {
+  isSocketInRoom(socketId: string): boolean {
     return [...this.rooms.values()].some(
-      (room) => room.state.status === "playing" && (room.players[1].id === playerId || room.players[2].id === playerId),
+      (room) =>
+        room.state.status === "playing" &&
+        (room.players[1].socket?.id === socketId || room.players[2].socket?.id === socketId),
     );
   }
 
-  findRoomByPlayerId(playerId: string): ActiveRoom | undefined {
-    return [...this.rooms.values()].find((room) => room.players[1].id === playerId || room.players[2].id === playerId);
+  findRoomBySocketId(socketId: string): ActiveRoom | undefined {
+    return [...this.rooms.values()].find(
+      (room) => room.players[1].socket?.id === socketId || room.players[2].socket?.id === socketId,
+    );
+  }
+
+  findRoomByReconnectTokenHash(tokenHash: string): { room: ActiveRoom; playerNumber: 1 | 2 } | undefined {
+    for (const room of this.rooms.values()) {
+      if (room.state.status !== "playing") continue;
+      if (room.players[1].reconnectTokenHash === tokenHash) {
+        return { room, playerNumber: 1 };
+      }
+      if (room.players[2].reconnectTokenHash === tokenHash) {
+        return { room, playerNumber: 2 };
+      }
+    }
+    return undefined;
+  }
+
+  private toRoomPlayer(player: ConnectedPlayer): RoomPlayer {
+    return {
+      id: player.id,
+      socket: player.socket,
+      name: player.name,
+      reconnectTokenHash: player.reconnectTokenHash,
+      disconnectedAt: null,
+      reconnectDeadline: null,
+    };
+  }
+
+  private toPlayerInfo(player: RoomPlayer): PlayerInfo {
+    return {
+      id: player.id,
+      name: player.name,
+    };
   }
 }

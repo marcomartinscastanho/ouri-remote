@@ -36,6 +36,11 @@ export class MatchmakingService {
     return this.waitingPlayers.length !== previousLength;
   }
 
+  removePlayerBySocketId(socketId: string): boolean {
+    const player = this.waitingPlayers.find((candidate) => candidate.socket.id === socketId);
+    return player ? this.removePlayer(player.id) : false;
+  }
+
   isQueued(playerId: string): boolean {
     return this.waitingPlayers.some((player) => player.id === playerId);
   }

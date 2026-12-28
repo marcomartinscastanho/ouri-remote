@@ -7,7 +7,6 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from "@nestjs/websockets";
-
 import type {
   GameForfeitPayload,
   GameState,
@@ -15,9 +14,12 @@ import type {
   MatchFoundPayload,
   PlayerId,
   PlayMovePayload,
+  ReconnectPayload,
+  ReconnectSuccessPayload,
   TurnStartedPayload,
 } from "@ouri-remote/shared";
 import { CLIENT_EVENTS, GameStatePayload, getEligibleMoves, SERVER_EVENTS } from "@ouri-remote/shared";
+import { createHash, randomBytes, randomUUID } from "crypto";
 import { Server, Socket } from "socket.io";
 import { GameTimerService } from "../game/game-timer.service.js";
 import { GameService } from "../game/game.service.js";
@@ -50,12 +52,25 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   handleDisconnect(client: Socket) {
     console.log(`Player disconnected: ${client.id}`);
-    this.matchmakingService.removePlayer(client.id);
+    this.matchmakingService.removePlayerBySocketId(client.id);
+    const room = this.roomsService.findRoomBySocketId(client.id);
+    if (!room) return;
+
+    const playerNumber: 1 | 2 = room.players[1].socket?.id === client.id ? 1 : 2;
+    const player = room.players[playerNumber];
+    // Ignore a stale disconnect from a socket that has already been replaced.
+    if (player.socket?.id !== client.id) return;
+    player.socket = null;
+    player.disconnectedAt = Date.now();
+    this.server.to(room.id).emit(SERVER_EVENTS.PLAYER_DISCONNECTED, {
+      playerNumber,
+    });
+    console.log(`Player ${playerNumber} disconnected from room ${room.id}`);
   }
 
   @SubscribeMessage(CLIENT_EVENTS.JOIN_QUEUE)
   async handleJoinQueue(@MessageBody() payload: JoinQueuePayload, @ConnectedSocket() client: Socket) {
-    if (this.roomsService.isPlayerInRoom(client.id)) {
+    if (this.roomsService.isSocketInRoom(client.id)) {
       client.emit(SERVER_EVENTS.MATCHMAKING_ERROR, {
         message: "You are already in a game.",
       });
@@ -63,10 +78,14 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     const name = this.normalizeName(payload?.name, client.id);
+    const reconnectToken = randomBytes(32).toString("hex");
+    const reconnectTokenHash = this.hashReconnectToken(reconnectToken);
     const player: ConnectedPlayer = {
-      id: client.id,
+      id: randomUUID(),
       socket: client,
       name,
+      reconnectToken,
+      reconnectTokenHash,
     };
     const result = this.matchmakingService.addPlayer(player);
     if (result.status === "already-queued") {
@@ -89,12 +108,15 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
       room,
       yourPlayerId: opponent.id,
       yourPlayerNumber: 1,
+      reconnectToken: opponent.reconnectToken,
     };
     const player2Payload: MatchFoundPayload = {
       room,
       yourPlayerId: player.id,
       yourPlayerNumber: 2,
+      reconnectToken: player.reconnectToken,
     };
+    // Each player's private payload contains their own reconnect token.
     opponent.socket.emit(SERVER_EVENTS.MATCH_FOUND, player1Payload);
     client.emit(SERVER_EVENTS.MATCH_FOUND, player2Payload);
 
@@ -128,8 +150,8 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!room) {
       return reject("Game room not found.");
     }
-
-    const playerNumber = room.players[1].id === client.id ? 1 : room.players[2].id === client.id ? 2 : null;
+    const playerNumber =
+      room.players[1].socket?.id === client.id ? 1 : room.players[2].socket?.id === client.id ? 2 : null;
     if (!playerNumber) {
       return reject("You are not a player in this game.");
     }
@@ -169,18 +191,80 @@ export class GameGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  @SubscribeMessage(CLIENT_EVENTS.RECONNECT)
+  async handleReconnect(@MessageBody() payload: ReconnectPayload, @ConnectedSocket() client: Socket) {
+    if (!payload?.token || typeof payload.token !== "string") {
+      client.emit(SERVER_EVENTS.RECONNECT_FAILED, {
+        message: "Invalid reconnect token.",
+      });
+      return;
+    }
+
+    const tokenHash = this.hashReconnectToken(payload.token);
+    const result = this.roomsService.findRoomByReconnectTokenHash(tokenHash);
+    if (!result) {
+      client.emit(SERVER_EVENTS.RECONNECT_FAILED, {
+        message: "Your previous game could not be restored.",
+      });
+      return;
+    }
+
+    const { room, playerNumber } = result;
+    const player = room.players[playerNumber];
+    // Replace any previous socket connection for this player.
+    const previousSocket = player.socket;
+    player.socket = client;
+    player.disconnectedAt = null;
+    player.reconnectDeadline = null;
+    if (previousSocket && previousSocket.id !== client.id) {
+      previousSocket.disconnect(true);
+    }
+    await client.join(room.id);
+
+    const reconnectPayload: ReconnectSuccessPayload = {
+      room: {
+        roomId: room.id,
+        players: {
+          1: {
+            id: room.players[1].id,
+            name: room.players[1].name,
+          },
+          2: {
+            id: room.players[2].id,
+            name: room.players[2].name,
+          },
+        },
+      },
+      yourPlayerId: player.id,
+      yourPlayerNumber: playerNumber,
+      state: room.state,
+      version: room.version,
+      turnDeadline: room.turnDeadline,
+    };
+
+    client.emit(SERVER_EVENTS.RECONNECTED, reconnectPayload);
+    this.server.to(room.id).emit(SERVER_EVENTS.PLAYER_RECONNECTED, {
+      playerNumber,
+    });
+    console.log(`Player ${playerNumber} reconnected to room ${room.id}`);
+  }
+
   @SubscribeMessage(CLIENT_EVENTS.LEAVE_GAME)
   handleLeaveGame(@ConnectedSocket() client: Socket): void {
-    const room = this.roomsService.findRoomByPlayerId(client.id);
+    const room = this.roomsService.findRoomBySocketId(client.id);
     if (!room) return;
 
-    const losingPlayer = room.players[1].id === client.id ? 1 : 2;
+    const losingPlayer: 1 | 2 = room.players[1].socket?.id === client.id ? 1 : 2;
     this.finishByForfeit(room.id, "left", losingPlayer);
   }
 
   private normalizeName(name: string | undefined, playerId: string): string {
     const normalized = name?.trim().slice(0, 20);
     return normalized || `Player-${playerId.slice(0, 5)}`;
+  }
+
+  private hashReconnectToken(token: string): string {
+    return createHash("sha256").update(token).digest("hex");
   }
 
   private startTurnTimer(roomId: string): void {
