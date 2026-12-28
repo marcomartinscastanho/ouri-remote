@@ -1,1 +1,2 @@
 export const TURN_DURATION_MS = 30_000;
+export const RECONNECT_GRACE_PERIOD_MS = 60_000;

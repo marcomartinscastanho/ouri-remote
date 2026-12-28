@@ -160,4 +160,63 @@ describe("GameSessionService", () => {
       expect(player2.socket).toBe(newSocket);
     });
   });
+
+  describe("reconnection grace timer", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      service.clearAllReconnectGraceTimers();
+      vi.useRealTimers();
+    });
+
+    it("calls the expiry callback after 60 seconds", () => {
+      const onExpired = vi.fn();
+      service.startReconnectGraceTimer("room-1", 1, onExpired);
+      vi.advanceTimersByTime(59_999);
+      expect(onExpired).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onExpired).toHaveBeenCalledOnce();
+      expect(onExpired).toHaveBeenCalledWith("room-1", 1);
+    });
+
+    it("cancels the grace timer when the player reconnects", () => {
+      const onExpired = vi.fn();
+      service.startReconnectGraceTimer("room-1", 1, onExpired);
+      service.clearReconnectGraceTimer("room-1", 1);
+      vi.advanceTimersByTime(60_000);
+      expect(onExpired).not.toHaveBeenCalled();
+    });
+
+    it("replaces an existing grace timer for the same player", () => {
+      const onExpired = vi.fn();
+      service.startReconnectGraceTimer("room-1", 1, onExpired);
+      vi.advanceTimersByTime(30_000);
+      service.startReconnectGraceTimer("room-1", 1, onExpired);
+      vi.advanceTimersByTime(30_000);
+      expect(onExpired).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(30_000);
+      expect(onExpired).toHaveBeenCalledOnce();
+    });
+
+    it("keeps separate timers for different players", () => {
+      const onExpired = vi.fn();
+      service.startReconnectGraceTimer("room-1", 1, onExpired);
+      service.startReconnectGraceTimer("room-1", 2, onExpired);
+      service.clearReconnectGraceTimer("room-1", 1);
+      vi.advanceTimersByTime(60_000);
+      expect(onExpired).toHaveBeenCalledOnce();
+      expect(onExpired).toHaveBeenCalledWith("room-1", 2);
+    });
+
+    it("clears all grace timers", () => {
+      const onExpired = vi.fn();
+      service.startReconnectGraceTimer("room-1", 1, onExpired);
+      service.startReconnectGraceTimer("room-2", 2, onExpired);
+      service.clearAllReconnectGraceTimers();
+      vi.advanceTimersByTime(60_000);
+      expect(onExpired).not.toHaveBeenCalled();
+    });
+  });
 });

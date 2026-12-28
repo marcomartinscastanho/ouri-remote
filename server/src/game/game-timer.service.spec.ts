@@ -140,6 +140,57 @@ describe("GameTimerService", () => {
     });
   });
 
+  describe("pauseTurn and resumeTurn", () => {
+    it("pauses a running timer and preserves its remaining time", () => {
+      const room = createRoom();
+      const onTimeout = vi.fn();
+      timerService.startTurn(room.id, onTimeout, 30_000);
+      vi.advanceTimersByTime(10_000);
+      const remaining = timerService.pauseTurn(room.id);
+      expect(remaining).toBe(20_000);
+      expect(room.turnDeadline).toBeNull();
+      vi.advanceTimersByTime(30_000);
+      expect(onTimeout).not.toHaveBeenCalled();
+    });
+
+    it("resumes a paused timer using the remaining time", () => {
+      const room = createRoom();
+      const onTimeout = vi.fn();
+      timerService.startTurn(room.id, onTimeout, 30_000);
+      vi.advanceTimersByTime(10_000);
+      timerService.pauseTurn(room.id);
+      const newDeadline = timerService.resumeTurn(room.id, onTimeout);
+      expect(newDeadline).toBe(Date.now() + 20_000);
+      expect(room.turnDeadline).toBe(newDeadline);
+      vi.advanceTimersByTime(19_999);
+      expect(onTimeout).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onTimeout).toHaveBeenCalledOnce();
+    });
+
+    it("returns null when pausing an unknown room", () => {
+      expect(timerService.pauseTurn("unknown-room")).toBeNull();
+    });
+
+    it("returns null when no timer is running", () => {
+      const room = createRoom();
+      expect(timerService.pauseTurn(room.id)).toBeNull();
+    });
+
+    it("returns null when resuming without a paused timer", () => {
+      const room = createRoom();
+      expect(timerService.resumeTurn(room.id, vi.fn())).toBeNull();
+    });
+
+    it("clears paused time when clearTurn is called", () => {
+      const room = createRoom();
+      timerService.startTurn(room.id, vi.fn(), 30_000);
+      timerService.pauseTurn(room.id);
+      timerService.clearTurn(room.id);
+      expect(timerService.resumeTurn(room.id, vi.fn())).toBeNull();
+    });
+  });
+
   describe("clearTurn", () => {
     it("cancels the timer and clears the room deadline", () => {
       const room = createRoom();
